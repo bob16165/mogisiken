@@ -32,7 +32,7 @@
 2. `python3 scripts/upload-past-question-images.py --original`
 3. ZIP内の `originalEXAM/originalworkbook.xlsx` を取り出し、非公開バケット `original-question-content` の `workbook.xlsx` としてSupabase DashboardまたはStorage CLIでアップロードします。画像は `images/` に保存されます。既存の過去問バケットとは分けてください。
 
-画像を更新する場合は既存の `original-question-content/images/` をDashboardで削除してから再アップロードしてください。ローカルの `local-assets/original-question-content/` はGit管理対象外です。学校内利用・外部への転載や共有の禁止を画面と印刷・PDFに表示します。オリジナル問題の印刷・PDFには、教員は学校名、学生は学校名とログインIDを各ページに透かしとして表示します。学校名や学生のログインIDが未登録の場合は利用できないため、管理者が登録してください。オリジナル問題は復習リスト・問題セットには保存しません。許可解除は新たなStorage取得を止めますが、既にブラウザーに読み込んだ内容や保存・印刷・撮影された教材は回収できません。
+画像を更新する場合は既存の `original-question-content/images/` をDashboardで削除してから再アップロードしてください。ローカルの `local-assets/original-question-content/` はGit管理対象外です。学校内利用・外部への転載や共有の禁止を画面と印刷・PDFに表示します。オリジナル問題の印刷・PDFには、教員は学校名、学生は学校名とログインIDを各ページの上部・中央・下部に透かしとして表示します。学校名や学生のログインIDが未登録の場合は利用できないため、管理者が登録してください。オリジナル問題は復習リスト・問題セットには保存しません。許可解除は新たなStorage取得を止めますが、既にブラウザーに読み込んだ内容や保存・印刷・撮影された教材は回収できません。
 
 鍼灸版のローカル試作は `http://localhost:5173/past-question-prototype.html?qualification=acupuncture` で開き、「鍼灸過去問.xlsx」を読み込みます。本番ページは `/app/acupuncture-past-questions.html` で、学生・教員が対象学科に所属している場合に限り、非公開バケットの `acupuncture-workbook.xlsx` を取得できます。鍼灸版のStorage読み取り条件は同じSQLに含まれます。鍼灸・あん摩学科の学習ナビと週間課題トラッカーは、優先科目を最大5科目表示します。
 

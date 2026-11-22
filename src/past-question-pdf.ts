@@ -19,6 +19,7 @@ const CONTENT_WIDTH = WIDTH - MARGIN * 2;
 const BOTTOM = HEIGHT - MARGIN;
 const LINE_HEIGHT = 36;
 const FONT = '28px sans-serif';
+export const WATERMARK_POSITIONS = [25, 50, 75] as const;
 
 export async function downloadPastQuestionPdf(
   title: string,
@@ -48,16 +49,18 @@ export async function downloadPastQuestionPdf(
   };
   const finishPage = () => {
     if (watermark) {
-      ctx.save();
-      ctx.translate(WIDTH / 2, HEIGHT / 2);
-      ctx.rotate(-Math.PI / 6);
-      ctx.globalAlpha = 0.22;
-      ctx.fillStyle = '#111';
-      ctx.font = 'bold 42px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(watermark, 0, 0, WIDTH * 0.95);
-      ctx.restore();
+      for (const position of WATERMARK_POSITIONS) {
+        ctx.save();
+        ctx.translate(WIDTH / 2, HEIGHT * position / 100);
+        ctx.rotate(-Math.PI / 6);
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = '#111';
+        ctx.font = 'bold 42px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(watermark, 0, 0, WIDTH * 0.95);
+        ctx.restore();
+      }
     }
     if (page > 0) pdf.addPage();
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297);

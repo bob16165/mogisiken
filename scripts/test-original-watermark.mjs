@@ -11,14 +11,14 @@ const context = {
   save() {
     savedState = {
       globalAlpha: this.globalAlpha, fillStyle: this.fillStyle, font: this.font,
-      textAlign: this.textAlign, textBaseline: this.textBaseline,
+      textAlign: this.textAlign, textBaseline: this.textBaseline, position: this.position,
     };
   },
   restore() { Object.assign(this, savedState); },
-  translate() {},
+  translate(x, y) { this.position = [x, y]; },
   rotate() {},
   measureText(text) { return { width: text.length * 20 }; },
-  fillText(text) { drawn.push({ text, alpha: this.globalAlpha }); },
+  fillText(text) { drawn.push({ text, alpha: this.globalAlpha, position: this.position }); },
 };
 globalThis.document = {
   createElement() {
@@ -45,7 +45,11 @@ await downloadPastQuestionPdf('オリジナル', questions, async () => { throw 
   undefined, '転載禁止', watermark);
 assert.ok(pages.length > 2, '問題と解答の複数ページを作成する');
 for (const page of pages) {
-  assert.deepEqual(page.filter(item => item.text === watermark), [{ text: watermark, alpha: 0.22 }]);
+  assert.deepEqual(page.filter(item => item.text === watermark), [
+    { text: watermark, alpha: 0.22, position: [620, 438.5] },
+    { text: watermark, alpha: 0.22, position: [620, 877] },
+    { text: watermark, alpha: 0.22, position: [620, 1315.5] },
+  ]);
 }
 
 pages.length = 0;

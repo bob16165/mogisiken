@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as XLSX from '@e965/xlsx';
-import { downloadPastQuestionPdf } from './past-question-pdf';
+import { downloadPastQuestionPdf, WATERMARK_POSITIONS } from './past-question-pdf';
 import { areaMiddleOptions, isAreaEligible, matchesQuestionArea } from './past-question-area';
 import './PastQuestionPrototype.css';
 
@@ -858,7 +858,9 @@ export default function PastQuestionPrototype({
 
   return (
     <main className={`past-question-prototype ${role}`}>
-      {original && watermark && <div className="print-watermark" aria-hidden="true">{watermark}</div>}
+      {original && watermark && WATERMARK_POSITIONS.map((position) => (
+        <div key={position} className="print-watermark" style={{ top: `${position}%` }} aria-hidden="true">{watermark}</div>
+      ))}
       <header className="past-question-header">
         <div>
           <a className="back-link" href="./index.html">{backLabel}</a>
