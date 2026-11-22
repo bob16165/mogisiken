@@ -903,10 +903,10 @@ export default function PastQuestionPrototype({
         </div>}
       </section>
 
-      {productionMode && !isAcupuncture && (originalAllowed || original) && (
+      {productionMode && !isAcupuncture && accessStatus === 'ready' && (
         <section className="student-mode-panel" aria-label="問題集の選択">
           <span className="panel-label">問題集</span>
-          {(['past', 'original'] as const).map((source) => (
+          {(originalAllowed || original ? ['past', 'original'] as const : ['past'] as const).map((source) => (
             <label key={source}>
               <input type="radio" name="question-source" checked={original === (source === 'original')} onChange={() => {
                 setQuestions([]);
@@ -930,6 +930,7 @@ export default function PastQuestionPrototype({
               {source === 'past' ? '過去問' : 'オリジナル問題'}
             </label>
           ))}
+          <a href="./school-questions.html">学校別オリジナル問題</a>
         </section>
       )}
 

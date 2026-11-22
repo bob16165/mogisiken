@@ -7,13 +7,13 @@ const assetSourceDirectory = join(root, 'dist/assets')
 const staticAssetDirectory = join(root, 'app/past-question-assets')
 const buildHtml = await readFile(buildHtmlPath, 'utf8')
 const entryFile = buildHtml.match(/<script[^>]+src="\/assets\/([^"]+\.js)"/)?.[1]
-const stylesheetFile = buildHtml.match(/<link[^>]+href="\/assets\/([^"]+\.css)"/)?.[1]
+const stylesheetFiles = [...buildHtml.matchAll(/<link[^>]+href="\/assets\/([^"]+\.css)"/g)].map((match) => match[1])
 const copyNormalizedAsset = async (sourcePath, targetPath) => {
   const contents = await readFile(sourcePath, 'utf8')
   await writeFile(targetPath, contents.replace(/[ \t]+$/gm, ''))
 }
 
-if (!entryFile || !stylesheetFile) {
+if (!entryFile || stylesheetFiles.length === 0) {
   throw new Error('Vite output did not contain the student page entry and stylesheet.')
 }
 
@@ -40,10 +40,8 @@ while (pendingChunks.length > 0) {
   await copyNormalizedAsset(sourcePath, join(staticAssetDirectory, targetName))
 }
 
-await copyNormalizedAsset(
-  join(assetSourceDirectory, stylesheetFile),
-  join(staticAssetDirectory, 'past-questions.css'),
-)
+const styles = await Promise.all(stylesheetFiles.map((file) => readFile(join(assetSourceDirectory, file), 'utf8')))
+await writeFile(join(staticAssetDirectory, 'past-questions.css'), styles.join('\n').replace(/[ \t]+$/gm, ''))
 const pageMarkup = (title) => `<!doctype html>
 <html lang="ja">
   <head>
@@ -61,6 +59,7 @@ const pageMarkup = (title) => `<!doctype html>
 `
 await writeFile(join(root, 'app/past-questions.html'), pageMarkup('柔整国家試験 過去問'))
 await writeFile(join(root, 'app/acupuncture-past-questions.html'), pageMarkup('鍼灸国家試験 過去問'))
+await writeFile(join(root, 'app/school-questions.html'), pageMarkup('学校別オリジナル問題'))
 
 const previewAssetDirectory = join(root, 'dist/app/past-question-assets')
 await mkdir(previewAssetDirectory, { recursive: true })
@@ -74,5 +73,6 @@ for (const file of await readdir(staticAssetDirectory)) {
 }
 await copyFile(join(root, 'app/past-questions.html'), join(root, 'dist/app/past-questions.html'))
 await copyFile(join(root, 'app/acupuncture-past-questions.html'), join(root, 'dist/app/acupuncture-past-questions.html'))
+await copyFile(join(root, 'app/school-questions.html'), join(root, 'dist/app/school-questions.html'))
 
 console.log(`Synced ${copiedChunks.size} JavaScript chunks and the stylesheet to ${staticAssetDirectory}`)

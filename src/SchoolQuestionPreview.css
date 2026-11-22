@@ -1,0 +1,16 @@
+.school-preview .student-mode-panel select {
+  padding: 8px;
+  border: 1px solid #b8c5d3;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.school-preview-mode {
+  margin: 16px 0 8px;
+}
+
+@media print {
+  .school-preview-controls {
+    display: none !important;
+  }
+}
