@@ -24,7 +24,9 @@ export async function downloadPastQuestionPdf(
   title: string,
   questions: PdfQuestion[],
   loadFigure: (reference: string) => Promise<Blob>,
-  publisher: string,
+  publisher?: string,
+  notice?: string,
+  watermark?: string,
 ) {
   if (!questions.length) throw new Error('出力する問題がありません。');
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -45,6 +47,18 @@ export async function downloadPastQuestionPdf(
     y = MARGIN;
   };
   const finishPage = () => {
+    if (watermark) {
+      ctx.save();
+      ctx.translate(WIDTH / 2, HEIGHT / 2);
+      ctx.rotate(-Math.PI / 6);
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = '#111';
+      ctx.font = 'bold 42px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(watermark, 0, 0, WIDTH * 0.95);
+      ctx.restore();
+    }
     if (page > 0) pdf.addPage();
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297);
     page += 1;
@@ -102,8 +116,11 @@ export async function downloadPastQuestionPdf(
 
   startPage();
   text(title, 0, true);
-  text(`本アプリの問題は${publisher}が公表した国家試験問題をもとに作成・編集しています。`);
-  text(`本アプリは個人が独自に開発したものであり、厚生労働省および${publisher}とは関係ありません。`);
+  if (publisher) {
+    text(`本アプリの問題は${publisher}が公表した国家試験問題をもとに作成・編集しています。`);
+    text(`本アプリは個人が独自に開発したものであり、厚生労働省および${publisher}とは関係ありません。`);
+  }
+  if (notice) text(notice);
   y += 16;
   for (const [index, question] of questions.entries()) {
     ensureSpace(LINE_HEIGHT * 3);

@@ -55,6 +55,8 @@ const STORE_NAME = 'workbooks';
 const DATABASE_VERSION = 1;
 const STORAGE_KEY = 'latest';
 const STORAGE_BUCKET = 'past-question-content';
+const ORIGINAL_STORAGE_BUCKET = 'original-question-content';
+const ORIGINAL_NOTICE = 'オリジナル問題は許可された学校内でのみ利用してください。外部への転載・再配布・共有・公開は禁止です。出力したPDFや印刷物も適切に管理してください。';
 const WORKBOOK_PATH = 'workbook.xlsx';
 const ACUPUNCTURE_WORKBOOK_PATH = 'acupuncture-workbook.xlsx';
 const QUALIFICATION_GROUPS = ['acupuncture', 'acupuncture_massage'];
@@ -64,7 +66,7 @@ const CATEGORY_NAME_CORRECTIONS: Record<string, string> = {
   '下腿三頭筋肉離れの診察': '下腿三頭筋肉ばなれの診察',
 };
 
-const CASE_SUBJECTS = ['リハ医学', '一般臨床', '外科学', '整形外科', '柔道整復学'];
+const CASE_SUBJECTS = ['リハ医学', '一般臨床', '外科学', '整形外科', '柔道整復学', '柔整理論'];
 
 const cellText = (value: unknown) => String(value ?? '').trim();
 const normalized = (value: string) => value.normalize('NFKC').replace(/[\s\p{P}\p{S}]/gu, '').toLocaleLowerCase('ja');
@@ -96,7 +98,7 @@ function answerOptions(answer: string) {
   return [...new Set((answer.match(/[1-4]/g) ?? []).map(Number))];
 }
 
-function parseWorkbook(buffer: ArrayBuffer) {
+function parseWorkbook(buffer: ArrayBuffer, correctPastQuestions = true) {
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
   const questions: PastQuestion[] = [];
 
@@ -134,7 +136,7 @@ function parseWorkbook(buffer: ArrayBuffer) {
   if (questions.length === 0) {
     throw new Error('設問が見つかりません。1行目が見出しで、C列に問題文があるExcelを選択してください。');
   }
-  return correctKnownWorkbookData(questions).questions;
+  return correctPastQuestions ? correctKnownWorkbookData(questions).questions : questions;
 }
 
 function openQuestionDatabase() {
@@ -230,17 +232,18 @@ function imageFileName(reference: string) {
   return /\.png$/i.test(reference) ? reference : `${reference}.png`;
 }
 
-function storageImagePath(fileName: string) {
-  const encodedName = [...new TextEncoder().encode(fileName)]
+function storageImagePath(fileName: string, original = false) {
+  const encodedName = [...new TextEncoder().encode(original ? fileName.normalize('NFC') : fileName)]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
   return `images/${encodedName}.png`;
 }
 
-function PastQuestionFigure({ reference, productionMode, supabase }: {
+function PastQuestionFigure({ reference, productionMode, supabase, original }: {
   reference: string;
   productionMode: boolean;
   supabase?: SupabaseClient;
+  original: boolean;
 }) {
   const [imageUrl, setImageUrl] = useState('');
   const [error, setError] = useState('');
@@ -255,7 +258,9 @@ function PastQuestionFigure({ reference, productionMode, supabase }: {
 
     let active = true;
     let objectUrl = '';
-    supabase.storage.from(STORAGE_BUCKET).download(storageImagePath(fileName))
+    setImageUrl('');
+    setError('');
+    supabase.storage.from(original ? ORIGINAL_STORAGE_BUCKET : STORAGE_BUCKET).download(storageImagePath(fileName, original))
       .then(({ data, error: downloadError }) => {
         if (downloadError) throw downloadError;
         if (!data) throw new Error('画像データが空でした');
@@ -271,7 +276,7 @@ function PastQuestionFigure({ reference, productionMode, supabase }: {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [fileName, productionMode, reference, supabase]);
+  }, [fileName, productionMode, reference, supabase, original]);
 
   return (
     <figure className="question-figure">
@@ -297,8 +302,12 @@ export default function PastQuestionPrototype({
   qualificationVariant?: 'judo' | 'acupuncture';
 }) {
   const isAcupuncture = qualificationVariant === 'acupuncture';
+  const [original, setOriginal] = useState(false);
+  const [originalAllowed, setOriginalAllowed] = useState(false);
+  const [originalAccessWarning, setOriginalAccessWarning] = useState('');
+  const [watermark, setWatermark] = useState('');
   const workbookPath = isAcupuncture ? ACUPUNCTURE_WORKBOOK_PATH : WORKBOOK_PATH;
-  const pageTitle = isAcupuncture ? '鍼灸国家試験 過去問' : '柔整国家試験 過去問';
+  const pageTitle = isAcupuncture ? '鍼灸国家試験 過去問' : original ? '柔整オリジナル問題' : '柔整国家試験 過去問';
   const backLabel = isAcupuncture ? '鍼灸版へ戻る' : '柔整版へ戻る';
   const examPublisher = isAcupuncture
     ? '公益財団法人東洋療法研修試験財団'
@@ -363,6 +372,8 @@ export default function PastQuestionPrototype({
         setAccessStatus('signedOut');
         setQuestions([]);
         setOutput([]);
+        setOriginalAllowed(false);
+        setWatermark('');
         setUserId('');
         setReview([]);
         setSavedSets([]);
@@ -388,7 +399,7 @@ export default function PastQuestionPrototype({
 
           const { data: profile, error: profileError } = await supabase
             .from('app_users')
-            .select('role, school_id')
+            .select('role, school_id, login_id')
             .eq('id', user.id)
             .maybeSingle();
           if (profileError) throw profileError;
@@ -399,38 +410,64 @@ export default function PastQuestionPrototype({
             return;
           }
 
-          if (isAcupuncture || profile.role === 'teacher') {
+          let schoolName = '';
+          if (isAcupuncture || profile.role === 'teacher' || original) {
             if (!profile.school_id) {
               setAccessStatus('notStudent');
               return;
             }
             const { data: school, error: schoolError } = await supabase
               .from('schools')
-              .select('qualification_group')
+              .select('qualification_group, name')
               .eq('id', profile.school_id)
               .maybeSingle();
             if (schoolError) throw schoolError;
             if (!active || currentGeneration !== loadGeneration) return;
             const allowedGroups = isAcupuncture ? QUALIFICATION_GROUPS : ['judo'];
-            if (!allowedGroups.includes(school?.qualification_group ?? '')) {
+            if (!school || !allowedGroups.includes(school.qualification_group ?? '')) {
               setAccessStatus('notStudent');
               return;
             }
+            schoolName = (school.name ?? '').trim();
           }
 
+          if (!isAcupuncture) {
+            const { data: allowed, error: permissionError } = await supabase.rpc('can_access_original_questions');
+            if (!active || currentGeneration !== loadGeneration) return;
+            if (permissionError) {
+              setOriginalAllowed(false);
+              setOriginalAccessWarning(`オリジナル問題の利用許可を確認できませんでした。${permissionError.message}`);
+              if (original) throw permissionError;
+            } else {
+              setOriginalAllowed(allowed === true);
+              setOriginalAccessWarning('');
+              if (original && allowed !== true) throw new Error('オリジナル問題の利用は許可されていません。');
+            }
+          }
+          let nextWatermark = '';
+          if (original) {
+            const loginId = (profile.login_id ?? '').trim();
+            if (!schoolName || (profile.role === 'student' && !loginId)) {
+              throw new Error('透かしに必要な学校名またはログインIDが登録されていません。管理者にお問い合わせください。');
+            }
+            nextWatermark = profile.role === 'teacher'
+              ? `学校名: ${schoolName}`
+              : `学校名: ${schoolName} / 利用者ID: ${loginId}`;
+          }
           setAccessStatus('loading');
           const { data: workbookFile, error: workbookError } = await supabase.storage
-            .from(STORAGE_BUCKET)
-            .download(workbookPath);
+            .from(original ? ORIGINAL_STORAGE_BUCKET : STORAGE_BUCKET)
+            .download(original ? WORKBOOK_PATH : workbookPath);
           if (workbookError) throw workbookError;
           if (!workbookFile) throw new Error('過去問ファイルが空でした');
-          const imported = parseWorkbook(await workbookFile.arrayBuffer());
+          const imported = parseWorkbook(await workbookFile.arrayBuffer(), !original);
           if (!active || currentGeneration !== loadGeneration) return;
           setQuestions(imported);
-          setFileName(isAcupuncture ? '鍼灸過去問.xlsx' : '柔整過去問.xlsx');
+          setFileName(original ? '柔整オリジナル問題.xlsx' : isAcupuncture ? '鍼灸過去問.xlsx' : '柔整過去問.xlsx');
           setMessage(`問題データを安全に読み込みました（${imported.length.toLocaleString()}問）。`);
           setRole(profile.role === 'teacher' ? 'teacher' : 'student');
           setUserId(profile.role === 'student' ? user.id : '');
+          setWatermark(nextWatermark);
           setAccessStatus('ready');
         } catch (error) {
           if (active && currentGeneration === loadGeneration) {
@@ -474,7 +511,7 @@ export default function PastQuestionPrototype({
       }
     };
     void load();
-  }, [isAcupuncture, productionMode, supabase, workbookPath]);
+  }, [isAcupuncture, original, productionMode, supabase, workbookPath]);
 
   useEffect(() => {
     if (!productionMode || !supabase || !userId) return;
@@ -555,7 +592,7 @@ export default function PastQuestionPrototype({
     if (studyBusy) return;
     setStudyBusy(true);
     try {
-      if (productionMode && !existingSetId) {
+      if (productionMode && !original && !existingSetId) {
         try {
           if (!supabase || !userId || !studyReady) throw new Error('接続・設定を確認してください。');
           setStudyStatus('問題セットを保存中…');
@@ -583,7 +620,7 @@ export default function PastQuestionPrototype({
       })), async (reference) => {
         if (productionMode) {
           if (!supabase) throw new Error('Supabase接続設定がありません。');
-          const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(storageImagePath(imageFileName(reference)));
+          const { data, error } = await supabase.storage.from(original ? ORIGINAL_STORAGE_BUCKET : STORAGE_BUCKET).download(storageImagePath(imageFileName(reference), original));
           if (error) throw error;
           if (!data) throw new Error('画像データが空です。');
           return data;
@@ -591,7 +628,7 @@ export default function PastQuestionPrototype({
         const response = await fetch(figureAssetUrl(reference));
         if (!response.ok) throw new Error(`画像取得エラー (${response.status})`);
         return response.blob();
-      }, examPublisher);
+      }, original ? undefined : examPublisher, original ? ORIGINAL_NOTICE : undefined, original ? watermark : undefined);
       setMessage('PDFのダウンロードを開始しました。');
     } catch (error) {
       setMessage(`PDFを作成できませんでした。${error instanceof Error ? error.message : 'もう一度お試しください。'}`);
@@ -678,7 +715,7 @@ export default function PastQuestionPrototype({
   }, [role]);
 
   useEffect(() => {
-    if (!trackerSubject || !questions.length || autoRun.current) return;
+    if (original || !trackerSubject || !questions.length || autoRun.current) return;
     autoRun.current = true;
     setRole('student');
     setSearchMode('area');
@@ -719,7 +756,7 @@ export default function PastQuestionPrototype({
     setSelectedAnswers({});
     setCheckedAnswers({});
     setMessage(`${trackerDay || '課題'}：${trackerSubject} / ${category} から${Math.min(30, pool.length)}問を出力しました。`);
-  }, [trackerSubject, trackerArea, trackerDay, questions, subjects, categories, isAcupuncture]);
+  }, [trackerSubject, trackerArea, trackerDay, questions, subjects, categories, isAcupuncture, original]);
 
   const importWorkbook = async (file: File) => {
     setBusy(true);
@@ -806,7 +843,7 @@ export default function PastQuestionPrototype({
       delete next[item.question.id];
       return next;
     });
-    if (!isCorrect && role === 'student' && productionMode) {
+    if (!isCorrect && role === 'student' && productionMode && !original) {
       if (!studyReady) {
         setStudyStatus('復習リストに保存できません。接続・設定を確認してください。');
         setAnswerSaveStatus((current) => ({ ...current, [item.question.id]: '復習リストに保存できません。接続・設定を確認してください。' }));
@@ -821,6 +858,7 @@ export default function PastQuestionPrototype({
 
   return (
     <main className={`past-question-prototype ${role}`}>
+      {original && watermark && <div className="print-watermark" aria-hidden="true">{watermark}</div>}
       <header className="past-question-header">
         <div>
           <a className="back-link" href="./index.html">{backLabel}</a>
@@ -846,6 +884,7 @@ export default function PastQuestionPrototype({
           {loading && <p role="status">前回の教材を確認しています…</p>}
           {message && <p className="status-message" role="status">{message}</p>}
           {storageWarning && <p className="warning-message" role="alert">{storageWarning}</p>}
+          {originalAccessWarning && <p className="warning-message" role="alert">{originalAccessWarning}</p>}
         </div>
         {!productionMode && <div className="upload-control">
           <input
@@ -862,6 +901,36 @@ export default function PastQuestionPrototype({
         </div>}
       </section>
 
+      {productionMode && !isAcupuncture && (originalAllowed || original) && (
+        <section className="student-mode-panel" aria-label="問題集の選択">
+          <span className="panel-label">問題集</span>
+          {(['past', 'original'] as const).map((source) => (
+            <label key={source}>
+              <input type="radio" name="question-source" checked={original === (source === 'original')} onChange={() => {
+                setQuestions([]);
+                setOutput([]);
+                setWatermark('');
+                setFileName('');
+                setMessage('');
+                setSelectedAnswers({});
+                setCheckedAnswers({});
+                setSelectedCategories([]);
+                setSelectedMiddles([]);
+                setSubject('');
+                setExam('');
+                setCategorySearch('');
+                setQuestionSearch('');
+                setSearchMode('area');
+                setCurrentSetId('');
+                setAccessStatus('loading');
+                setOriginal(source === 'original');
+              }} />
+              {source === 'past' ? '過去問' : 'オリジナル問題'}
+            </label>
+          ))}
+        </section>
+      )}
+
       {productionMode && accessStatus !== 'ready' && (
         <section className="access-panel" role={accessStatus === 'error' ? 'alert' : 'status'}>
           {accessStatus === 'checking' && 'ログイン状態を確認しています…'}
@@ -876,8 +945,10 @@ export default function PastQuestionPrototype({
 
       {(productionMode || questions.length > 0) && (
         <section className="legal-notice" aria-label="本アプリについて">
-          <p>本アプリの問題は{examPublisher}が公表した国家試験問題をもとに作成・編集しています。</p>
-          <p>本アプリは個人が独自に開発したものであり、厚生労働省および{examPublisher}とは関係ありません。</p>
+          {original ? <p><strong>{ORIGINAL_NOTICE}</strong> 復習リスト・問題セットには保存されません。</p> : <>
+            <p>本アプリの問題は{examPublisher}が公表した国家試験問題をもとに作成・編集しています。</p>
+            <p>本アプリは個人が独自に開発したものであり、厚生労働省および{examPublisher}とは関係ありません。</p>
+          </>}
         </section>
       )}
 
@@ -896,7 +967,7 @@ export default function PastQuestionPrototype({
             </section>
           )}
 
-          {productionMode && role === 'student' && (
+          {productionMode && role === 'student' && !original && (
             <section className="search-panel study-panel">
               <p className="muted" role="status">{studyStatus}</p>
               <details>
@@ -972,7 +1043,7 @@ export default function PastQuestionPrototype({
             <h2>問題を検索</h2>
             <div className="search-mode-tabs" role="group" aria-label="検索方法">
               <button type="button" className={searchMode === 'area' ? 'active' : ''} onClick={() => setSearchMode('area')}>科目・大項目から探す</button>
-              <button type="button" className={searchMode === 'exam' ? 'active' : ''} onClick={() => setSearchMode('exam')}>国家試験出題回から探す</button>
+              <button type="button" className={searchMode === 'exam' ? 'active' : ''} onClick={() => setSearchMode('exam')}>{original ? 'オリジナル出題回から探す' : '国家試験出題回から探す'}</button>
             </div>
 
             {searchMode === 'area' ? (
@@ -1041,7 +1112,7 @@ export default function PastQuestionPrototype({
               </>
             ) : (
               <label className="field-label">
-                国家試験出題回
+                {original ? 'オリジナル出題回' : '国家試験出題回'}
                 <select value={exam} onChange={(event) => setExam(event.target.value)}>
                   <option value="">出題回を選択（すべて）</option>
                   {exams.map((item) => <option key={item} value={item}>第{item}回</option>)}
@@ -1073,7 +1144,7 @@ export default function PastQuestionPrototype({
             <section className="output-panel" aria-live="polite" ref={outputRef}>
               <div className="output-heading">
                 <div>
-                  <h2>{role === 'teacher' ? '出力問題' : '過去問'}</h2>
+                  <h2>{role === 'teacher' ? '出力問題' : original ? 'オリジナル問題' : '過去問'}</h2>
                   <p>{output.length}問 / {searchMode === 'exam' && exam ? `第${exam}回` : `${subject || '全科目'}・選択した大項目`}</p>
                 </div>
                 {role === 'student' && studentOutputMode === 'screen' && (
@@ -1098,6 +1169,7 @@ export default function PastQuestionPrototype({
                           reference={item.question.figure}
                           productionMode={productionMode}
                           supabase={supabase}
+                          original={original}
                         />
                       )}
                       {role === 'student' && studentOutputMode === 'screen' && item.question.answerOptions.length > 1 && (

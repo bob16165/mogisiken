@@ -7,6 +7,7 @@ from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / "local-assets" / "past-question-images"
+ORIGINAL_DESTINATION = ROOT / "local-assets" / "original-question-content" / "images"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_FILES = 1000
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -23,17 +24,19 @@ def decode_name(name: str) -> str:
 def main() -> int:
     arguments = sys.argv[1:]
     replace_existing = "--replace" in arguments
-    arguments = [argument for argument in arguments if argument != "--replace"]
+    original = "--original" in arguments
+    arguments = [argument for argument in arguments if argument not in ("--replace", "--original")]
     if len(arguments) != 1:
-        print(f"Usage: {Path(sys.argv[0]).name} [--replace] path/to/images.zip", file=sys.stderr)
+        print(f"Usage: {Path(sys.argv[0]).name} [--replace] [--original] path/to/images.zip", file=sys.stderr)
         return 2
+    destination_directory = ORIGINAL_DESTINATION if original else DESTINATION
 
     archive_path = Path(arguments[0]).expanduser().resolve()
     if not archive_path.is_file():
         print(f"Archive not found: {archive_path}", file=sys.stderr)
         return 2
 
-    DESTINATION.mkdir(parents=True, exist_ok=True)
+    destination_directory.mkdir(parents=True, exist_ok=True)
     imported = 0
     skipped = 0
     total_size = 0
@@ -69,7 +72,7 @@ def main() -> int:
                 if not image.startswith(PNG_SIGNATURE):
                     raise ValueError(f"Invalid PNG file: {file_name}")
 
-                destination = DESTINATION / file_name
+                destination = destination_directory / file_name
                 if destination.is_symlink():
                     raise ValueError(f"Refusing to overwrite a symbolic link: {destination}")
                 if destination.exists():
@@ -79,7 +82,7 @@ def main() -> int:
                         skipped += 1
                         continue
 
-                with NamedTemporaryFile(dir=DESTINATION, prefix=".image-import-", delete=False) as output:
+                with NamedTemporaryFile(dir=destination_directory, prefix=".image-import-", delete=False) as output:
                     temporary = Path(output.name)
                     output.write(image)
                 temporary.replace(destination)
@@ -89,7 +92,7 @@ def main() -> int:
         return 1
 
     action = "Imported/replaced" if replace_existing else "Imported"
-    print(f"{action} {imported} images ({total_size:,} uncompressed bytes) in {DESTINATION}")
+    print(f"{action} {imported} images ({total_size:,} uncompressed bytes) in {destination_directory}")
     print(f"Skipped {skipped} metadata/unsupported/unchanged entries.")
     return 0
 

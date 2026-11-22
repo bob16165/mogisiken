@@ -22,6 +22,18 @@
 
 本番の過去問ページは `/app/past-questions.html` です。柔整学科の学生と教員が利用でき、教員は所属学校の資格グループが柔整であることも確認します。ログイン状態とロールを確認した後に、非公開の Supabase Storage バケットから問題Excelを取得し、図版は認証付きで個別取得します。Storage のバケットと読み取りポリシーは [supabase-past-question-storage.sql](supabase-past-question-storage.sql) を適用して設定し、教材はバケット直下の `workbook.xlsx`、図版は `images/` に配置します。GitHub Pages がソースを直接配信するため、`npm run build` で過去問ページの静的バンドルを `app/past-question-assets/` に同期し、コード変更と一緒にコミットします。ZIPの画像は `python3 scripts/import-past-question-images.py [--replace] /path/to/images.zip` で取り込み、`python3 scripts/upload-past-question-images.py` で初回アップロードします。Storageのオブジェクト名はASCIIの16進表現にして保存されます。Storage CLIは既存ファイルを上書きしないため、図版を更新する場合はSupabase Dashboardで既存の `images/` を削除してから再アップロードしてください。
 
+### 柔整オリジナル問題の学校別配信
+
+既存のセキュリティ・資格グループ・過去問StorageのSQL適用後、[supabase-original-question-access.sql](supabase-original-question-access.sql) を適用します。初期状態では全学校が未許可です。MFA認証済み管理者は画面右下の「オリジナル問題の学校別許可」で柔整学校を個別に許可・解除できます。許可校の学生・教員は柔整過去問ページで問題集を切り替えて出力できます。非公開バケットの読み取りも学校・ロールを検証します。
+
+教材は公開リポジトリに置かず、次の手順で非公開バケットに登録します。CLIの接続先プロジェクトを確認してから実行してください。
+
+1. `python3 scripts/import-past-question-images.py --original /path/to/originalEXAM.zip`
+2. `python3 scripts/upload-past-question-images.py --original`
+3. ZIP内の `originalEXAM/originalworkbook.xlsx` を取り出し、非公開バケット `original-question-content` の `workbook.xlsx` としてSupabase DashboardまたはStorage CLIでアップロードします。画像は `images/` に保存されます。既存の過去問バケットとは分けてください。
+
+画像を更新する場合は既存の `original-question-content/images/` をDashboardで削除してから再アップロードしてください。ローカルの `local-assets/original-question-content/` はGit管理対象外です。学校内利用・外部への転載や共有の禁止を画面と印刷・PDFに表示します。オリジナル問題の印刷・PDFには、教員は学校名、学生は学校名とログインIDを各ページに透かしとして表示します。学校名や学生のログインIDが未登録の場合は利用できないため、管理者が登録してください。オリジナル問題は復習リスト・問題セットには保存しません。許可解除は新たなStorage取得を止めますが、既にブラウザーに読み込んだ内容や保存・印刷・撮影された教材は回収できません。
+
 鍼灸版のローカル試作は `http://localhost:5173/past-question-prototype.html?qualification=acupuncture` で開き、「鍼灸過去問.xlsx」を読み込みます。本番ページは `/app/acupuncture-past-questions.html` で、学生・教員が対象学科に所属している場合に限り、非公開バケットの `acupuncture-workbook.xlsx` を取得できます。鍼灸版のStorage読み取り条件は同じSQLに含まれます。鍼灸・あん摩学科の学習ナビと週間課題トラッカーは、優先科目を最大5科目表示します。
 
 過去問Excelの補正として、外科学の問題番号366の国家試験出題回は第33回にそろえて読み込み・保存します。
@@ -151,6 +163,8 @@ supabase functions deploy student-results
 ```
 
 学生・教員・別学校のアクセス拒否テストは、テスト用アカウントの環境変数を設定したうえで `npm run test:security` を実行します。バックアップ取得とテスト用 DB への復元確認は、`DATABASE_URL` と `BACKUP_RESTORE_DATABASE_URL` を設定して `npm run test:backup-restore` を実行します。
+
+オリジナル教材の認可も検証する場合は、柔整の異なる2校の学生A・Bと学生Aの学校の教員Aを用意し、どちらか一方の学校だけを許可して教材を登録したテスト環境で、許可校のUUIDを `ORIGINAL_ALLOWED_SCHOOL_ID` に設定してください。学生・教員・匿名のStorageアクセスと学生・教員による許可登録の拒否を確認します。本番の許可設定はテスト用に変更しないでください。
 
 旧 `student_master` に `password` のNOT NULL制約が残っている場合、または学校名付きログインIDの `app_users.login_id` 列が未作成の場合は、`supabase-student-password-migration.sql` を実行してください。パスワードは平文で学生マスターへ保存せず、Supabase Authで管理します。
 

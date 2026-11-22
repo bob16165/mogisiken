@@ -125,3 +125,35 @@ if (parentEnabled) {
 } else {
   console.log('SKIP: PARENT_A_* が未設定のため保護者のRLSテストを省略');
 }
+
+if (process.env.ORIGINAL_ALLOWED_SCHOOL_ID) {
+  const allowedSchool = process.env.ORIGINAL_ALLOWED_SCHOOL_ID;
+  assert(process.env.STUDENT_A_SCHOOL_ID !== process.env.STUDENT_B_SCHOOL_ID, 'オリジナル教材テストは異なる2校の学生を使用する');
+  assert([process.env.STUDENT_A_SCHOOL_ID, process.env.STUDENT_B_SCHOOL_ID].includes(allowedSchool), '許可校は学生AまたはBの学校である');
+  assert(process.env.TEACHER_A_SCHOOL_ID === process.env.STUDENT_A_SCHOOL_ID, '教員Aは学生Aと同じ学校に所属する');
+  for (const [label, token, schoolId] of [
+    ['学生A', studentA, process.env.STUDENT_A_SCHOOL_ID],
+    ['学生B', studentB, process.env.STUDENT_B_SCHOOL_ID],
+    ['教員A', teacherA, process.env.TEACHER_A_SCHOOL_ID]
+  ]) {
+    const expected = schoolId === allowedSchool;
+    const permission = await rest('rpc/can_access_original_questions', token, { method: 'POST', body: '{}' });
+    assert(permission.response.ok && permission.body === expected, `${label}のオリジナル教材許可を判定できる`);
+    const workbook = await fetch(`${baseUrl}/storage/v1/object/authenticated/original-question-content/workbook.xlsx`, {
+      headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` }
+    });
+    await workbook.body?.cancel();
+    assert(workbook.ok === expected, `${label}のオリジナル教材取得を学校別に制御する`);
+    const forged = await rest('original_question_school_access', token, {
+      method: 'POST', body: JSON.stringify({ school_id: schoolId })
+    });
+    assert(!forged.response.ok, `${label}は学校許可を登録できない`);
+  }
+  const anonymousWorkbook = await fetch(`${baseUrl}/storage/v1/object/authenticated/original-question-content/workbook.xlsx`, {
+    headers: { apikey: process.env.SUPABASE_ANON_KEY }
+  });
+  await anonymousWorkbook.body?.cancel();
+  assert(!anonymousWorkbook.ok, '匿名ではオリジナル教材を取得できない');
+} else {
+  console.log('SKIP: ORIGINAL_ALLOWED_SCHOOL_ID が未設定のためオリジナル教材のアクセス拒否テストを省略');
+}

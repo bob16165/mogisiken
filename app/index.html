@@ -6580,6 +6580,66 @@
             );
         }
 
+        function OriginalQuestionAccessManager({ schools, onClose }) {
+            const [allowed, setAllowed] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [busy, setBusy] = useState(false);
+            const [error, setError] = useState('');
+            const [ready, setReady] = useState(false);
+            useEffect(() => {
+                let active = true;
+                (async () => {
+                    const { data, error: loadError } = await supabase.from('original_question_school_access').select('school_id');
+                    if (!active) return;
+                    if (loadError) setError(`許可設定を読み込めませんでした: ${loadError.message}`);
+                    else {
+                        setAllowed(data.map(row => row.school_id));
+                        setReady(true);
+                    }
+                    setLoading(false);
+                })();
+                return () => { active = false; };
+            }, []);
+
+            const updateAccess = async (schoolId, enable) => {
+                setBusy(true);
+                setError('');
+                try {
+                    const query = enable
+                        ? supabase.from('original_question_school_access').insert({ school_id: schoolId })
+                        : supabase.from('original_question_school_access').delete().eq('school_id', schoolId);
+                    const { data, error: saveError } = await query.select('school_id').maybeSingle();
+                    if (saveError) throw saveError;
+                    if (!data) throw new Error('設定が変更されませんでした。再ログインしてからお試しください。');
+                    setAllowed(current => enable ? [...current, schoolId] : current.filter(id => id !== schoolId));
+                } catch (saveError) {
+                    setError(`許可設定を保存できませんでした: ${saveError.message || saveError}`);
+                } finally {
+                    setBusy(false);
+                }
+            };
+            return (
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 2400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+                    <section role="dialog" aria-modal="true" aria-labelledby="original-access-title" style={{ background: 'white', borderRadius: '8px', padding: '24px', width: '100%', maxWidth: '600px', maxHeight: '80vh', overflow: 'auto' }}>
+                        <h2 id="original-access-title">オリジナル問題の学校別許可</h2>
+                        <p>許可した柔整学科の学生・教員のみ利用できます。チェック変更は直ちに保存されます。</p>
+                        <p>許可解除後も、既に保存・印刷された教材は回収できません。</p>
+                        {loading && <p role="status">許可設定を読み込んでいます…</p>}
+                        {error && <p role="alert" style={{ color: '#b71c1c' }}>{error}</p>}
+                        {!loading && !error && schools.filter(school => school.qualification_group === 'judo').length === 0 && <p>柔整学科の学校がありません。</p>}
+                        {!loading && schools.filter(school => school.qualification_group === 'judo').map(school => (
+                            <label key={school.id} style={{ display: 'block', padding: '8px 0' }}>
+                                <input type="checkbox" checked={allowed.includes(school.id)} disabled={busy || !ready}
+                                    onChange={event => void updateAccess(school.id, event.target.checked)} /> {school.name}
+                            </label>
+                        ))}
+                        {busy && <p role="status">保存中…</p>}
+                        <button type="button" onClick={onClose} disabled={busy}>閉じる</button>
+                    </section>
+                </div>
+            );
+        }
+
         function App() {
             const [loggedInUser, setLoggedInUser] = useState(null);
             const [pendingAdminMfaUser, setPendingAdminMfaUser] = useState(null);
@@ -6601,6 +6661,7 @@
             const [showPasswordChange, setShowPasswordChange] = useState(false);
             const [isMaintenanceManagerOpen, setIsMaintenanceManagerOpen] = useState(false);
             const [isQuestionOverrideManagerOpen, setIsQuestionOverrideManagerOpen] = useState(false);
+            const [isOriginalAccessOpen, setIsOriginalAccessOpen] = useState(false);
             const [pendingMaintenanceAnnouncements, setPendingMaintenanceAnnouncements] = useState([]);
             const [maintenanceNoticeLoadError, setMaintenanceNoticeLoadError] = useState('');
             const [isPasswordRecovery, setIsPasswordRecovery] = useState(isPasswordRecoveryRedirect);
@@ -7355,8 +7416,14 @@
             const activeQualificationGroup = loggedInUser.role === 'admin'
                 ? schools.find(school => school.id === selectedSchoolId)?.qualification_group
                 : qualificationGroup;
+            const originalAccessControl = loggedInUser.role === 'admin' && (
+                <>
+                    <button type="button" onClick={() => setIsOriginalAccessOpen(true)} style={{ position: 'fixed', right: '16px', bottom: '16px', zIndex: 1000, padding: '10px 14px', background: '#1565c0', color: 'white', border: 0, borderRadius: '6px', cursor: 'pointer' }}>オリジナル問題の学校別許可</button>
+                    {isOriginalAccessOpen && <OriginalQuestionAccessManager schools={schools} onClose={() => setIsOriginalAccessOpen(false)} />}
+                </>
+            );
             if (['acupuncture', 'acupuncture_massage'].includes(activeQualificationGroup)) {
-                return <QualificationHost
+                return <><QualificationHost
                     user={loggedInUser}
                     groupId={activeQualificationGroup}
                     schools={schools}
@@ -7369,7 +7436,7 @@
                         await supabase.auth.signOut();
                         setLoggedInUser(null);
                     }}
-                />;
+                />{originalAccessControl}</>;
             }
 
             const visibleExams = loggedInUser.isTeacher
@@ -7437,6 +7504,7 @@
                     {questionOverrideManager}
                     {maintenanceNoticePopup}
                     {maintenanceNoticeError}
+                    {originalAccessControl}
                 </>
             );
         }

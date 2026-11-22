@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import shutil
 import subprocess
+import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 
@@ -10,17 +12,27 @@ SOURCE = ROOT / "local-assets" / "past-question-images"
 
 
 def main() -> int:
-    if not SOURCE.is_dir():
-        raise FileNotFoundError(f"Image directory not found: {SOURCE}")
-    images = sorted(SOURCE.glob("*.png"))
+    arguments = sys.argv[1:]
+    if arguments not in ([], ["--original"]):
+        print(f"Usage: {Path(sys.argv[0]).name} [--original]", file=sys.stderr)
+        return 2
+    original = arguments == ["--original"]
+    source = ROOT / "local-assets" / "original-question-content" / "images" if original else SOURCE
+    bucket = "original-question-content" if original else "past-question-content"
+    if not source.is_dir():
+        raise FileNotFoundError(f"Image directory not found: {source}")
+    images = sorted(source.glob("*.png"))
     if not images:
-        raise FileNotFoundError(f"No PNG images found in {SOURCE}")
+        raise FileNotFoundError(f"No PNG images found in {source}")
 
     with tempfile.TemporaryDirectory(prefix="past-question-storage-") as temporary_directory:
         upload_directory = Path(temporary_directory) / "images"
         upload_directory.mkdir()
         for image in images:
-            encoded_name = image.name.encode("utf-8").hex() + ".png"
+            name = unicodedata.normalize("NFC", image.name) if original else image.name
+            encoded_name = name.encode("utf-8").hex() + ".png"
+            if (upload_directory / encoded_name).exists():
+                raise ValueError(f"Duplicate storage image name: {name}")
             shutil.copyfile(image, upload_directory / encoded_name)
         return subprocess.run(
             [
@@ -33,7 +45,7 @@ def main() -> int:
                 "--jobs",
                 "4",
                 str(upload_directory),
-                "ss:///past-question-content",
+                f"ss:///{bucket}",
             ],
             check=False,
         ).returncode

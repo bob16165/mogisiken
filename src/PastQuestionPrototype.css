@@ -12,6 +12,10 @@
   box-sizing: border-box;
 }
 
+.print-watermark {
+  display: none;
+}
+
 .past-question-header,
 .output-heading,
 .category-heading,
@@ -486,6 +490,21 @@
 }
 
 @media print {
+  .print-watermark {
+    display: block;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 9999;
+    width: 90%;
+    transform: translate(-50%, -50%) rotate(-30deg);
+    color: rgba(0, 0, 0, 0.22);
+    font: bold 30pt sans-serif;
+    text-align: center;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+
   body {
     background: #fff !important;
   }
