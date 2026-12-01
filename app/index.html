@@ -6839,6 +6839,9 @@
                     }
 
                     setIsLoading(true);
+                    // ログイン直後(MFA完了・トークン更新中)の一時的な失敗は自動で再試行する
+                    for (let attempt = 0; attempt < 3; attempt++) {
+                    if (!isMounted) return;
                     try {
                         loadStage = '学校一覧';
                         if (loggedInUser.role === 'admin') {
@@ -6962,23 +6965,30 @@
                             setSourceMapping(null);
                         }
 
+                        break;
                     } catch (error) {
                         console.error('データ読み込みエラー:', error);
+                        if (!isMounted) return;
+                        if (attempt < 2) {
+                            await supabase.auth.refreshSession().catch(() => null);
+                            await new Promise(resolve => setTimeout(resolve, 800 * (attempt + 1)));
+                            continue;
+                        }
                         const errorText = error?.message || '不明なエラー';
                         const dnsHint = (errorText.includes('Failed to fetch') || errorText.includes('ERR_NAME_NOT_RESOLVED'))
                             ? `\n\nSupabase接続先に到達できません。\n現在のURL: ${SUPABASE_URL}\n\n右上の「Supabase接続設定」から、Project URL と anon key を再設定してください。`
                             : '';
                         alert(`データの読み込みに失敗しました（${loadStage}）: ${errorText}${dnsHint}`);
-                    } finally {
-                        setIsLoading(false);
                     }
+                    }
+                    if (isMounted) setIsLoading(false);
                 }
 
                 loadData();
                 return () => {
                     isMounted = false;
                 };
-            }, [loggedInUser, isPasswordRecovery, dataRefreshToken]);
+            }, [loggedInUser?.id, loggedInUser?.role, loggedInUser?.schoolId, isPasswordRecovery, dataRefreshToken]);
 
             const handleCSVUpload = async (examData) => {
                 let createdExamId = null;
