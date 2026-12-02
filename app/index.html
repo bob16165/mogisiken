@@ -5648,6 +5648,11 @@
                                         padding: '10px 14px', fontSize: '14px', background: '#1565c0', color: 'white',
                                         borderRadius: '6px', cursor: 'pointer', textDecoration: 'none', fontWeight: '600'
                                     }}>柔整過去問</a>}
+                                    {(user.role === 'student' || user.role === 'teacher') && <a href="../exam-trend-analysis.html" target="_blank" rel="noopener noreferrer" style={{
+                                        padding: '10px 14px', fontSize: '14px', background: '#e8f5e9', color: '#2e7d32',
+                                        border: '1px solid #a5d6a7', borderRadius: '6px', cursor: 'pointer',
+                                        textDecoration: 'none', fontWeight: '600'
+                                    }}>過去問分析</a>}
                                     <button onClick={onLogout} className={user.role === 'student' ? 'student-logout-button' : undefined} style={{
                                         padding: '10px 20px', fontSize: '14px', fontWeight: '600',
                                         background: '#f44336', color: 'white', border: 'none',
@@ -5858,6 +5863,11 @@
                                             padding: '10px 14px', marginBottom: '8px', fontSize: '14px', color: '#fff',
                                             background: '#1565c0', borderRadius: '6px', textDecoration: 'none', fontWeight: '600'
                                         }}>柔整過去問</a>}
+                                        {(user.role === 'student' || user.role === 'teacher') && <a href="../exam-trend-analysis.html" target="_blank" rel="noopener noreferrer" style={{
+                                            padding: '10px 14px', marginBottom: '8px', fontSize: '14px', color: '#2e7d32',
+                                            background: '#e8f5e9', border: '1px solid #a5d6a7', borderRadius: '6px',
+                                            textDecoration: 'none', fontWeight: '600'
+                                        }}>過去問分析</a>}
                                         <button onClick={onLogout} className={user.role === 'student' ? 'student-logout-button' : undefined} style={{
                                             padding: '10px 20px', fontSize: '14px', color: '#1976d2', background: 'white',
                                             border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600'

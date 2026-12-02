@@ -2,11 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
   isExamTrendLedger,
+  isExamTrendMajorLedger,
   parseExamTrendWorkbook,
   resolveExamTrendWorkbook,
   summarizeTopicPeriod as summarizeLedgerTopicPeriod,
 } from './examTrendWorkbook';
-import type { ExamTrendLedger, ExamTrendWorkbook } from './examTrendWorkbook';
+import type {
+  ExamTrendLedger,
+  ExamTrendMajorLedger,
+  ExamTrendMajorSubject,
+  ExamTrendMajorTopic,
+  ExamTrendWorkbook,
+} from './examTrendWorkbook';
 import './ExamTrendAnalysis.css';
 
 interface UploadStatus {
@@ -50,6 +57,17 @@ interface PeriodSummary {
 
 interface RankedTopic extends PeriodSummary {
   name: string;
+}
+
+interface RankedHierarchyTopic extends PeriodSummary {
+  name: string;
+  majorName: string;
+  trendCounts: number[];
+}
+
+interface RankedHierarchyMajor extends PeriodSummary {
+  name: string;
+  middleItems: RankedHierarchyTopic[];
 }
 
 function formatNumber(value: number) {
@@ -114,6 +132,76 @@ function rankTopicsForPeriod(analysis: ExamTrendWorkbook, period: Period): Ranke
       questionShare: totalQuestionCount > 0 ? (questionCount / totalQuestionCount) * 100 : 0,
     };
   }).sort((left, right) => right.questionCount - left.questionCount || left.name.localeCompare(right.name, 'ja'));
+}
+
+function subjectQuestionCountsByExam(subject: ExamTrendMajorSubject) {
+  return Array.from({ length: 34 }, (_, index) =>
+    subject.majors.reduce((sum, major) => sum + major.trendCounts[index], 0));
+}
+
+function summarizeHierarchyTrend(
+  trendCounts: number[],
+  subject: ExamTrendMajorSubject,
+  period: Period,
+): PeriodSummary {
+  const subjectCounts = subjectQuestionCountsByExam(subject);
+  const exams = subjectCounts
+    .map((questionCount, index) => ({ exam: index + 1, questionCount }))
+    .filter((entry) => entry.exam >= period.start && entry.exam <= period.end && entry.questionCount > 0);
+  const questionCount = exams.reduce((sum, entry) => sum + (trendCounts[entry.exam - 1] ?? 0), 0);
+  const examAppearances = exams.filter((entry) => (trendCounts[entry.exam - 1] ?? 0) > 0).length;
+  const totalQuestionCount = exams.reduce((sum, entry) => sum + entry.questionCount, 0);
+  return {
+    questionCount,
+    examAppearances,
+    examCount: exams.length,
+    examRate: exams.length > 0 ? (examAppearances / exams.length) * 100 : 0,
+    questionShare: totalQuestionCount > 0 ? (questionCount / totalQuestionCount) * 100 : 0,
+  };
+}
+
+function rankHierarchyMajors(subject: ExamTrendMajorSubject, period: Period): RankedHierarchyMajor[] {
+  return subject.majors.map((major) => ({
+    name: major.name,
+    ...summarizeHierarchyTrend(major.trendCounts, subject, period),
+    middleItems: major.middleItems.map((middle) => ({
+      name: middle.name,
+      majorName: major.name,
+      trendCounts: middle.trendCounts,
+      ...summarizeHierarchyTrend(middle.trendCounts, subject, period),
+    })).sort((left, right) => right.questionCount - left.questionCount || left.name.localeCompare(right.name, 'ja')),
+  })).sort((left, right) => right.questionCount - left.questionCount || left.name.localeCompare(right.name, 'ja'));
+}
+
+function findHierarchySelection(
+  subject: ExamTrendMajorSubject,
+  requestedMajor: string,
+  requestedTopic: string,
+) {
+  const candidates = subject.majors.flatMap((major) =>
+    major.middleItems.map((middle) => ({ majorName: major.name, topic: middle })));
+  return candidates.find(({ majorName, topic }) =>
+    topic.name === requestedTopic && (!requestedMajor || majorName === requestedMajor))
+    ?? candidates
+      .map(({ majorName, topic }) => ({
+        majorName,
+        topic,
+        summary: summarizeHierarchyTrend(topic.trendCounts, subject, PERIODS.postRevision),
+      }))
+      .sort((left, right) =>
+        right.summary.questionCount - left.summary.questionCount
+        || left.majorName.localeCompare(right.majorName, 'ja')
+        || left.topic.name.localeCompare(right.topic.name, 'ja'))[0]
+      ?? null;
+}
+
+function findHierarchyTopic(
+  subject: ExamTrendMajorSubject | undefined,
+  majorName: string,
+  topicName: string,
+): ExamTrendMajorTopic | null {
+  const major = subject?.majors.find((item) => item.name === majorName);
+  return major?.middleItems.find((item) => item.name === topicName) ?? null;
 }
 
 function TrendChart({ values, label }: { values: { exam: number; questionCount: number }[]; label: string }) {
@@ -199,31 +287,49 @@ function TopicRow({
 export default function ExamTrendAnalysis() {
   const [analysis, setAnalysis] = useState<ExamTrendWorkbook | null>(null);
   const [ledger, setLedger] = useState<ExamTrendLedger>({});
+  const [majorLedger, setMajorLedger] = useState<ExamTrendMajorLedger>({});
   const [selectedSubject, setSelectedSubject] = useState('');
+  const [selectedMajor, setSelectedMajor] = useState('');
   const [selectedTopic, setSelectedTopic] = useState<string>('');
   const [search, setSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [frequencyPeriod, setFrequencyPeriod] = useState<PeriodId>('postRevision');
+  const [uploadedAnalysis, setUploadedAnalysis] = useState(false);
   const [status, setStatus] = useState<UploadStatus | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const loadLedger = async () => {
       try {
-        const response = await fetch('./app/exam-trend-ledger.json', { signal: controller.signal });
+        const [response, majorResponse] = await Promise.all([
+          fetch('./app/exam-trend-ledger.json', { signal: controller.signal }),
+          fetch('./app/exam-trend-major-ledger.json', { signal: controller.signal }),
+        ]);
         if (!response.ok) throw new Error(`出題傾向データを読み込めませんでした（${response.status}）。`);
-        const loaded: unknown = await response.json();
+        if (!majorResponse.ok) throw new Error(`大項目データを読み込めませんでした（${majorResponse.status}）。`);
+        const [loaded, loadedMajor]: [unknown, unknown] = await Promise.all([
+          response.json(),
+          majorResponse.json(),
+        ]);
         if (!isExamTrendLedger(loaded)) throw new Error('出題傾向データの形式が正しくありません。');
+        if (!isExamTrendMajorLedger(loadedMajor)) throw new Error('大項目データの形式が正しくありません。');
+        if (Object.keys(loaded).some((subject) => !loadedMajor[subject])) {
+          throw new Error('分析帳簿と大項目データの科目が一致しません。');
+        }
         setLedger(loaded);
+        setMajorLedger(loadedMajor);
         const requestedSubject = new URLSearchParams(window.location.search).get('subject') ?? '柔道整復学';
         const initial = resolveExamTrendWorkbook(loaded, requestedSubject) ?? Object.values(loaded)[0];
         if (!initial) throw new Error('利用できる出題傾向データがありません。');
+        const initialHierarchy = loadedMajor[initial.summary.subject];
+        if (!initialHierarchy) throw new Error(`${initial.summary.subject}の大項目データがありません。`);
         setAnalysis(initial);
         setSelectedSubject(initial.summary.subject);
+        const requestedMajor = new URLSearchParams(window.location.search).get('major') ?? '';
         const requestedTopic = new URLSearchParams(window.location.search).get('topic') ?? '';
-        setSelectedTopic(initial.topics.some((topic) => topic.name === requestedTopic)
-          ? requestedTopic
-          : initial.topics[0]?.name ?? '');
+        const selection = findHierarchySelection(initialHierarchy, requestedMajor, requestedTopic);
+        setSelectedMajor(selection?.majorName ?? '');
+        setSelectedTopic(selection?.topic.name ?? initial.topics[0]?.name ?? '');
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return;
         setStatus({
@@ -237,6 +343,7 @@ export default function ExamTrendAnalysis() {
   }, []);
 
   const activePeriod = PERIODS[frequencyPeriod];
+  const activeHierarchy = !uploadedAnalysis ? majorLedger[selectedSubject] : undefined;
   const rankedTopics = useMemo(
     () => analysis ? rankTopicsForPeriod(analysis, activePeriod) : [],
     [analysis, activePeriod],
@@ -246,8 +353,36 @@ export default function ExamTrendAnalysis() {
     const matching = rankedTopics.filter((topic) => topic.name.toLocaleLowerCase('ja').includes(term));
     return showAll || term ? matching : matching.slice(0, 20);
   }, [rankedTopics, search, showAll]);
+  const rankedMajors = useMemo(
+    () => activeHierarchy ? rankHierarchyMajors(activeHierarchy, activePeriod) : [],
+    [activeHierarchy, activePeriod],
+  );
+  const visibleMajors = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase('ja');
+    return rankedMajors.map((major) => {
+      if (!term || major.name.toLocaleLowerCase('ja').includes(term)) return major;
+      return {
+        ...major,
+        middleItems: major.middleItems.filter((middle) =>
+          middle.name.toLocaleLowerCase('ja').includes(term)),
+      };
+    }).filter((major) =>
+      !term || major.name.toLocaleLowerCase('ja').includes(term) || major.middleItems.length > 0);
+  }, [rankedMajors, search]);
+  const selectedHierarchyTopic = useMemo(
+    () => !uploadedAnalysis
+      ? findHierarchyTopic(activeHierarchy, selectedMajor, selectedTopic)
+      : null,
+    [activeHierarchy, selectedMajor, selectedTopic, uploadedAnalysis],
+  );
 
   const selectedTopicTrend = useMemo(() => {
+    if (selectedHierarchyTopic) {
+      return selectedHierarchyTopic.trendCounts.map((questionCount, index) => ({
+        exam: index + 1,
+        questionCount,
+      }));
+    }
     if (!analysis || !selectedTopic) return [];
     const topic = analysis.topics.find((entry) => entry.name === selectedTopic);
     if (topic?.trendCounts) {
@@ -264,16 +399,23 @@ export default function ExamTrendAnalysis() {
       exam: entry.exam,
       questionCount: counts.get(entry.exam) ?? 0,
     }));
-  }, [analysis, selectedTopic]);
+  }, [analysis, selectedHierarchyTopic, selectedTopic]);
 
   const selectedTopicPeriods = useMemo(
-    () => analysis && selectedTopic
-      ? COMPARISON_PERIODS.map((period) => ({
+    () => {
+      if (!analysis || !selectedTopic) return [];
+      if (selectedHierarchyTopic && activeHierarchy) {
+        return COMPARISON_PERIODS.map((period) => ({
+          period,
+          summary: summarizeHierarchyTrend(selectedHierarchyTopic.trendCounts, activeHierarchy, period),
+        }));
+      }
+      return COMPARISON_PERIODS.map((period) => ({
         period,
         summary: summarizeTopicPeriod(analysis, selectedTopic, period),
-      }))
-      : [],
-    [analysis, selectedTopic],
+      }));
+    },
+    [activeHierarchy, analysis, selectedHierarchyTopic, selectedTopic],
   );
 
   async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
@@ -290,6 +432,8 @@ export default function ExamTrendAnalysis() {
       setAnalysis(parsed);
       setSelectedSubject(ledger[parsed.summary.subject] ? parsed.summary.subject : '');
       setSelectedTopic(parsed.topics[0]?.name ?? '');
+      setSelectedMajor('');
+      setUploadedAnalysis(true);
       setSearch('');
       setShowAll(false);
       setFrequencyPeriod('postRevision');
@@ -302,12 +446,17 @@ export default function ExamTrendAnalysis() {
     }
   }
 
+  const selectedTopicLabel = selectedMajor && selectedHierarchyTopic
+    ? `${selectedMajor} ＞ ${selectedTopic}`
+    : selectedTopic;
+
   return (
     <main className="exam-trend-page">
       <header className="trend-header">
         <p className="trend-eyebrow">NATIONAL EXAM TREND REFERENCE</p>
         <h1>国家試験過去問の出題傾向分析</h1>
-        <p>全科目の分析帳簿から、過去の出題数と中項目ごとの推移を確認できます。</p>
+        <p>大項目を入口に、中項目ごとの過去の出題数と回別推移を確認できます。</p>
+        <a className="report-navigation-link" href="./app/past-questions.html">柔整過去問ページへ</a>
       </header>
 
       <section className="trend-privacy" aria-label="データの取り扱い">
@@ -328,9 +477,17 @@ export default function ExamTrendAnalysis() {
               onChange={(event) => {
                 const next = ledger[event.target.value];
                 if (!next) return;
+                const nextHierarchy = majorLedger[next.summary.subject];
+                if (!nextHierarchy) {
+                  setStatus({ kind: 'error', message: `${next.summary.subject}の大項目データがありません。` });
+                  return;
+                }
+                const selection = findHierarchySelection(nextHierarchy, '', '');
                 setSelectedSubject(event.target.value);
                 setAnalysis(next);
-                setSelectedTopic(next.topics[0]?.name ?? '');
+                setSelectedMajor(selection?.majorName ?? '');
+                setSelectedTopic(selection?.topic.name ?? next.topics[0]?.name ?? '');
+                setUploadedAnalysis(false);
                 setSearch('');
                 setShowAll(false);
                 setFrequencyPeriod('postRevision');
@@ -384,11 +541,11 @@ export default function ExamTrendAnalysis() {
             <div className="section-heading chart-heading">
               <div>
                 <p className="trend-eyebrow">YEAR-BY-YEAR TREND</p>
-                <h2>{selectedTopic ? selectedTopic : '対象中項目全体'}の出題推移</h2>
+                <h2>{selectedTopicLabel || '対象中項目全体'}の出題推移</h2>
               </div>
               <span className="chart-unit">問題数</span>
             </div>
-            <TrendChart values={selectedTopicTrend} label={selectedTopic || '対象中項目全体'} />
+            <TrendChart values={selectedTopicTrend} label={selectedTopicLabel || '対象中項目全体'} />
             <p className="chart-caption">横軸は国家試験の回、縦軸は該当する問題数です。棒にカーソルを合わせると回ごとの数を確認できます。</p>
           </section>
 
@@ -396,7 +553,7 @@ export default function ExamTrendAnalysis() {
             <div className="section-heading">
               <div>
                 <p className="trend-eyebrow">PERIOD COMPARISON</p>
-                <h2>{selectedTopic}の期間別比較</h2>
+                <h2>{selectedTopicLabel}の期間別比較</h2>
               </div>
             </div>
             <p className="table-hint">出題回率は1問以上出た試験回の割合、問題割合はその期間の科目全問題数に占める割合です。</p>
@@ -416,6 +573,93 @@ export default function ExamTrendAnalysis() {
             <p className="period-caveat">第28回以降は出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
           </section>
 
+          {activeHierarchy && !uploadedAnalysis ? (
+          <section className="topic-panel panel">
+            <div className="section-heading topic-heading">
+              <div>
+                <p className="trend-eyebrow">MAJOR / MIDDLE ITEM FREQUENCY</p>
+                <h2>大項目別の出題頻度</h2>
+              </div>
+              <label className="topic-search">
+                <span className="visually-hidden">大項目・中項目を検索</span>
+                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="大項目・中項目を検索" />
+              </label>
+            </div>
+            <div className="period-tabs" role="group" aria-label="ランキング期間">
+              {FREQUENCY_PERIODS.map((period) => (
+                <button
+                  type="button"
+                  className={period.id === frequencyPeriod ? 'period-tab active' : 'period-tab'}
+                  aria-pressed={period.id === frequencyPeriod}
+                  key={period.id}
+                  onClick={() => {
+                    setFrequencyPeriod(period.id);
+                    setShowAll(false);
+                  }}
+                >
+                  {period.label}
+                </button>
+              ))}
+            </div>
+            <p className="table-hint">
+              {activePeriod.label}の大項目別出題数順です。大項目を開くと中項目が表示されます。中項目を選ぶと上の推移と期間比較が切り替わります。
+            </p>
+            <div className="major-item-list">
+              {visibleMajors.map((major, index) => (
+                <details className="major-item-group" key={major.name} open={!!search}>
+                  <summary className="major-item-summary">
+                    <span><strong>{index + 1}. {major.name}</strong></span>
+                    <span>
+                      {formatNumber(major.questionCount)}問 · 出題回 {major.examAppearances}/{major.examCount}回
+                      ({major.examRate.toFixed(1)}%)
+                    </span>
+                  </summary>
+                  <div className="topic-table-scroll major-middle-table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">中項目</th>
+                          <th scope="col">期間内出題数</th>
+                          <th scope="col">出題回/対象回</th>
+                          <th scope="col">全分類問題に占める割合</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {major.middleItems.map((middle) => {
+                          const selected = middle.name === selectedTopic && major.name === selectedMajor;
+                          return (
+                            <tr className={selected ? 'selected-topic' : ''} key={`${major.name}::${middle.name}`}>
+                              <th scope="row">
+                                <button
+                                  type="button"
+                                  className="topic-select"
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    setSelectedMajor(major.name);
+                                    setSelectedTopic(middle.name);
+                                  }}
+                                >
+                                  {middle.name}
+                                </button>
+                              </th>
+                              <td>{formatNumber(middle.questionCount)}</td>
+                              <td>{middle.examAppearances}/{middle.examCount}回 ({middle.examRate.toFixed(1)}%)</td>
+                              <td>{middle.questionShare.toFixed(2)}%</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ))}
+              {visibleMajors.length === 0 && <p className="empty-search">一致する大項目・中項目はありません。</p>}
+            </div>
+            <p className="period-caveat">
+              大項目・中項目別の回別件数は出題基準Excelの分類集計です。上の分析概要は分析帳簿の集計のため、対象問題数やカバー率と一致しない場合があります。
+            </p>
+          </section>
+          ) : (
           <section className="topic-panel panel">
             <div className="section-heading topic-heading">
               <div>
@@ -444,7 +688,7 @@ export default function ExamTrendAnalysis() {
               ))}
             </div>
             <p className="table-hint">
-              {activePeriod.label}の出題数順です。中項目を選ぶと上の推移と期間比較が切り替わります。出題回数は「該当問題が1問以上ある回」です。
+              {activePeriod.label}の出題数順です。中項目を選ぶと上の推移と期間比較が切り替わります。
             </p>
             <div className="topic-table-scroll">
               <table>
@@ -480,11 +724,12 @@ export default function ExamTrendAnalysis() {
               </button>
             )}
           </section>
+          )}
 
           <aside className="trend-caveat">
             <strong>データの見方</strong>
             <p>出題数や割合は過去の出題を集計した記述値であり、将来の出題を予測するものではありません。分析対象に含まれない問題がある場合があります（このブックのカバー率: {analysis.summary.coveragePercent.toFixed(1)}%）。</p>
-            <p>この帳簿は科目全体の集計で、大項目別の内訳ではありません。同名の中項目が複数の大項目にある場合も区別されません。</p>
+            <p>大項目・中項目の回別件数は出題基準Excel、分析概要とカバー率は分析帳簿を使用しています。大項目別集計は問題文や解答を含みません。</p>
             {analysis.interpretationNote && <p>{analysis.interpretationNote}</p>}
           </aside>
         </>

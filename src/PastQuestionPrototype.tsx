@@ -934,6 +934,23 @@ export default function PastQuestionPrototype({
             ? '科目・大項目または国家試験出題回から問題を作成します。'
             : 'Excelを読み込み、科目・大項目または国家試験出題回から問題を作成します。'}</p>
         </div>
+        <a
+          href="../exam-trend-analysis.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            padding: '10px 14px',
+            border: '1px solid #1d5e91',
+            borderRadius: '6px',
+            color: '#1d5e91',
+            fontSize: '13px',
+            fontWeight: 700,
+            textDecoration: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          過去問の出題傾向分析
+        </a>
         {(!productionMode || role === 'teacher') && (
           <button type="button" className="secondary-button print-button" onClick={() => void saveAndDownload(output, currentSetId)} disabled={output.length === 0 || studyBusy}>
             {role === 'teacher' ? '印刷 / PDF保存' : 'PDFをダウンロード'}

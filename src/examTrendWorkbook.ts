@@ -43,6 +43,22 @@ export interface ExamTrendWorkbook {
 
 export type ExamTrendLedger = Record<string, ExamTrendWorkbook>;
 
+export interface ExamTrendMajorTopic {
+  name: string;
+  trendCounts: number[];
+}
+
+export interface ExamTrendMajorItem extends ExamTrendMajorTopic {
+  middleItems: ExamTrendMajorTopic[];
+}
+
+export interface ExamTrendMajorSubject {
+  subject: string;
+  majors: ExamTrendMajorItem[];
+}
+
+export type ExamTrendMajorLedger = Record<string, ExamTrendMajorSubject>;
+
 const SUBJECT_ALIASES: Record<string, string> = {
   'リハビリ医学': 'リハ医学',
   '柔整理論': '柔道整復学',
@@ -57,6 +73,35 @@ export function isExamTrendLedger(value: unknown): value is ExamTrendLedger {
       && Array.isArray(candidate.topics)
       && Array.isArray(candidate.overallTrend)
       && Array.isArray(candidate.topicTrends);
+  });
+}
+
+export function isExamTrendMajorLedger(value: unknown): value is ExamTrendMajorLedger {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([subject, entry]) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const candidate = entry as Partial<ExamTrendMajorSubject>;
+    if (candidate.subject !== subject || !Array.isArray(candidate.majors) || candidate.majors.length === 0) {
+      return false;
+    }
+
+    return candidate.majors.every((major) => {
+      if (!major || typeof major.name !== 'string' || !major.name.trim()
+        || !Array.isArray(major.trendCounts) || major.trendCounts.length !== 34
+        || !major.trendCounts.every((count) => Number.isInteger(count) && count >= 0)
+        || !Array.isArray(major.middleItems) || major.middleItems.length === 0) {
+        return false;
+      }
+
+      return major.middleItems.every((middle) =>
+        typeof middle.name === 'string'
+        && !!middle.name.trim()
+        && Array.isArray(middle.trendCounts)
+        && middle.trendCounts.length === 34
+        && middle.trendCounts.every((count) => Number.isInteger(count) && count >= 0))
+        && major.trendCounts.every((count, index) =>
+          count === major.middleItems.reduce((sum, middle) => sum + middle.trendCounts[index], 0));
+    });
   });
 }
 
