@@ -4482,6 +4482,26 @@
             });
         }
 
+        function getExamTrendReport(ledger, subject) {
+            const subjectAliases = { 'リハビリ医学': 'リハ医学', '柔整理論': '柔道整復学' };
+            return ledger?.[subjectAliases[subject] || subject] || null;
+        }
+
+        function summarizeExamTrendTopic(report, topicName, startExam = 28, endExam = 34) {
+            const topic = report?.topics?.find(item => item.name === topicName);
+            if (!topic) return null;
+            let questionCount = 0;
+            let examAppearances = 0;
+            const exams = report.overallTrend.filter(item => item.exam >= startExam && item.exam <= endExam);
+            exams.forEach(exam => {
+                const index = report.overallTrend.findIndex(item => item.exam === exam.exam);
+                const count = topic.trendCounts?.[index] || 0;
+                questionCount += count;
+                if (count > 0) examAppearances += 1;
+            });
+            return { questionCount, examAppearances, examCount: exams.length };
+        }
+
         // ChatGPT連携(supabase/functions/ai-chat)は契約学校が増えた際に再検討。現時点ではクライアントから呼び出さない
 
         function buildWeeklyStudyTasks(guidance) {
@@ -4516,6 +4536,7 @@
                     const subject = plan.subjectName || '必修';
                     const sources = guidance?.subjectProfiles?.[subject]?.sources || [];
                     const rankedSource = sources[weekIndex]?.displaySource;
+                    const focusArea = sources[weekIndex] || null;
                     const fallbackSource = !sources.length && weekIndex === 0 &&
                         plan.sourceText && plan.sourceText !== '関連出典データなし'
                         ? plan.sourceText
@@ -4534,6 +4555,7 @@
                         day: `Day${dayIndex + 1}`,
                         subject,
                         task,
+                        trendMiddleItems: focusArea?.middleItems?.map(item => item.middleName) || [],
                         isHighCorrel: !!plan.isHighCorrelSubject
                     };
                 })
@@ -4543,11 +4565,35 @@
         function WeeklyPlanTracker({ guidance, studentId, examId }) {
             const scope = `judo:${examId || 'no_exam'}`;
             const generatedTasks = React.useMemo(() => buildWeeklyStudyTasks(guidance), [guidance]);
+            const [trendLedger, setTrendLedger] = React.useState(null);
+            const [trendLedgerError, setTrendLedgerError] = React.useState('');
             const [isExpanded, setIsExpanded] = React.useState(false);
             const [tasks, setTasks] = React.useState([]);
             const [userId, setUserId] = React.useState('');
             const [saving, setSaving] = React.useState(false);
             const [status, setStatus] = React.useState('進捗を読み込んでいます…');
+            React.useEffect(() => {
+                let active = true;
+                fetch('./exam-trend-ledger.json')
+                    .then(response => {
+                        if (!response.ok) throw new Error(`出題傾向データを読み込めませんでした（${response.status}）。`);
+                        return response.json();
+                    })
+                    .then(data => {
+                        if (!data || typeof data !== 'object' || Object.keys(data).length === 0 ||
+                            Object.values(data).some(report => !report?.summary || !Array.isArray(report.topics) || !Array.isArray(report.overallTrend))) {
+                            throw new Error('出題傾向データの形式が正しくありません。');
+                        }
+                        if (active) {
+                            setTrendLedger(data);
+                            setTrendLedgerError('');
+                        }
+                    })
+                    .catch(error => {
+                        if (active) setTrendLedgerError(error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。');
+                    });
+                return () => { active = false; };
+            }, []);
             React.useEffect(() => {
                 let active = true;
                 setUserId('');
@@ -4615,6 +4661,7 @@
                     <div role="status" style={{ marginBottom: '10px', fontSize: '12px', color: '#475569' }}>
                         {status}
                     </div>
+                    {trendLedgerError && <p role="alert" style={{ margin: '0 0 10px', fontSize: '12px', color: '#b42318' }}>{trendLedgerError}</p>}
                     <div style={{ marginBottom: '10px', fontSize: '13px', color: '#334155' }}>
                         進捗: {completedCount}/{tasks.length} ({progressRate}%)
                     </div>
@@ -4638,6 +4685,23 @@
                             if (areaMatch?.[1]) pastQuestionUrl.searchParams.set('area', areaMatch[1]);
                             const isHighCorrelTask = task.isHighCorrel ||
                                 (guidance?.actionPlan || []).find(p => p.subjectName === task.subject)?.isHighCorrelSubject || false;
+                            const trendReport = getExamTrendReport(trendLedger, task.subject);
+                            const trendTopics = trendReport
+                                ? [...new Set(task.trendMiddleItems || [])]
+                                    .map(name => ({
+                                        name,
+                                        allTime: trendReport.topics.find(topic => topic.name === name),
+                                        recent: summarizeExamTrendTopic(trendReport, name)
+                                    }))
+                                    .filter(item => item.allTime && item.recent)
+                                    .sort((a, b) => b.recent.questionCount - a.recent.questionCount)
+                                    .slice(0, 3)
+                                : [];
+                            const trendUrl = new URL('../exam-trend-analysis.html', window.location.href);
+                            if (trendReport) {
+                                trendUrl.searchParams.set('subject', trendReport.summary.subject);
+                                if (trendTopics[0]) trendUrl.searchParams.set('topic', trendTopics[0].name);
+                            }
                             return (
                             <div key={task.key} style={{
                                 display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '8px', borderRadius: '8px',
@@ -4671,6 +4735,30 @@
                                         >
                                             この領域の過去問を解く
                                         </a>
+                                    )}
+                                    {isPastQuestionDay && !trendLedgerError && trendReport && (
+                                        <details className="task-trend-reference" style={{ marginTop: '6px', fontSize: '12px' }}>
+                                            <summary style={{ cursor: 'pointer', color: '#1d5e91', fontWeight: '700' }}>
+                                                国試の出題傾向を参考に見る
+                                            </summary>
+                                            {trendTopics.length > 0 ? (
+                                                <ul style={{ margin: '4px 0 4px 18px', paddingLeft: '10px' }}>
+                                                    {trendTopics.map(topic => (
+                                                        <li key={topic.name}>
+                                                            {topic.name}: 全期間 {topic.allTime.questionCount}問、 第28〜34回 {topic.recent.questionCount}問（{topic.recent.examAppearances}/{topic.recent.examCount}回）
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            ) : (
+                                                <p style={{ margin: '4px 0' }}>この課題の中項目は帳簿に見当たりません。科目全体のランキングをご覧ください。</p>
+                                            )}
+                                            <p style={{ margin: '4px 0', color: '#526170' }}>
+                                                帳簿は科目全体の集計で、大項目別ではありません。同名中項目は区別されず、過去の頻度は次回の出題を予測するものではありません。
+                                            </p>
+                                            <a href={trendUrl.toString()} target="_blank" rel="noopener noreferrer" style={{ color: '#1565c0', fontWeight: 700 }}>
+                                                出題傾向の詳細を見る
+                                            </a>
+                                        </details>
                                     )}
                                 </div>
                             </div>

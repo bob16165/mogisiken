@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
+  isExamTrendLedger,
   parseExamTrendWorkbook,
+  resolveExamTrendWorkbook,
+  summarizeTopicPeriod as summarizeLedgerTopicPeriod,
 } from './examTrendWorkbook';
-import type { ExamTrendWorkbook } from './examTrendWorkbook';
+import type { ExamTrendLedger, ExamTrendWorkbook } from './examTrendWorkbook';
 import './ExamTrendAnalysis.css';
 
 interface UploadStatus {
@@ -63,18 +66,14 @@ function summarizeTopicPeriod(
   period: Period,
 ): PeriodSummary {
   const exams = periodExams(analysis, period);
-  const examNumbers = new Set(exams.map((entry) => entry.exam));
-  const counts = new Map<number, number>();
-  analysis.topicTrends.forEach((entry) => {
-    if (entry.topic === topicName && examNumbers.has(entry.exam)) counts.set(entry.exam, entry.questionCount);
-  });
-  const questionCount = exams.reduce((sum, exam) => sum + (counts.get(exam.exam) ?? 0), 0);
-  const examAppearances = exams.filter((exam) => (counts.get(exam.exam) ?? 0) > 0).length;
+  const topicSummary = summarizeLedgerTopicPeriod(analysis, topicName, period.start, period.end);
+  const questionCount = topicSummary?.questionCount ?? 0;
+  const examAppearances = topicSummary?.examAppearances ?? 0;
   const totalQuestionCount = exams.reduce((sum, exam) => sum + exam.questionCount, 0);
   return {
     questionCount,
     examAppearances,
-    examCount: exams.length,
+    examCount: topicSummary?.examCount ?? exams.length,
     examRate: exams.length > 0 ? (examAppearances / exams.length) * 100 : 0,
     questionShare: totalQuestionCount > 0 ? (questionCount / totalQuestionCount) * 100 : 0,
   };
@@ -84,12 +83,22 @@ function rankTopicsForPeriod(analysis: ExamTrendWorkbook, period: Period): Ranke
   const exams = periodExams(analysis, period);
   const examNumbers = new Set(exams.map((entry) => entry.exam));
   const countsByTopic = new Map<string, Map<number, number>>();
-  analysis.topicTrends.forEach((entry) => {
-    if (!examNumbers.has(entry.exam)) return;
-    const counts = countsByTopic.get(entry.topic) ?? new Map<number, number>();
-    counts.set(entry.exam, entry.questionCount);
-    countsByTopic.set(entry.topic, counts);
-  });
+  if (analysis.topics.every((topic) => topic.trendCounts)) {
+    analysis.topics.forEach((topic) => {
+      const counts = new Map<number, number>();
+      analysis.overallTrend.forEach((entry, index) => {
+        if (examNumbers.has(entry.exam)) counts.set(entry.exam, topic.trendCounts?.[index] ?? 0);
+      });
+      countsByTopic.set(topic.name, counts);
+    });
+  } else {
+    analysis.topicTrends.forEach((entry) => {
+      if (!examNumbers.has(entry.exam)) return;
+      const counts = countsByTopic.get(entry.topic) ?? new Map<number, number>();
+      counts.set(entry.exam, entry.questionCount);
+      countsByTopic.set(entry.topic, counts);
+    });
+  }
   const totalQuestionCount = exams.reduce((sum, entry) => sum + entry.questionCount, 0);
 
   return analysis.topics.map((topic) => {
@@ -189,11 +198,43 @@ function TopicRow({
 
 export default function ExamTrendAnalysis() {
   const [analysis, setAnalysis] = useState<ExamTrendWorkbook | null>(null);
+  const [ledger, setLedger] = useState<ExamTrendLedger>({});
+  const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedTopic, setSelectedTopic] = useState<string>('');
   const [search, setSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [frequencyPeriod, setFrequencyPeriod] = useState<PeriodId>('postRevision');
   const [status, setStatus] = useState<UploadStatus | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadLedger = async () => {
+      try {
+        const response = await fetch('./app/exam-trend-ledger.json', { signal: controller.signal });
+        if (!response.ok) throw new Error(`出題傾向データを読み込めませんでした（${response.status}）。`);
+        const loaded: unknown = await response.json();
+        if (!isExamTrendLedger(loaded)) throw new Error('出題傾向データの形式が正しくありません。');
+        setLedger(loaded);
+        const requestedSubject = new URLSearchParams(window.location.search).get('subject') ?? '柔道整復学';
+        const initial = resolveExamTrendWorkbook(loaded, requestedSubject) ?? Object.values(loaded)[0];
+        if (!initial) throw new Error('利用できる出題傾向データがありません。');
+        setAnalysis(initial);
+        setSelectedSubject(initial.summary.subject);
+        const requestedTopic = new URLSearchParams(window.location.search).get('topic') ?? '';
+        setSelectedTopic(initial.topics.some((topic) => topic.name === requestedTopic)
+          ? requestedTopic
+          : initial.topics[0]?.name ?? '');
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        setStatus({
+          kind: 'error',
+          message: error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。',
+        });
+      }
+    };
+    void loadLedger();
+    return () => controller.abort();
+  }, []);
 
   const activePeriod = PERIODS[frequencyPeriod];
   const rankedTopics = useMemo(
@@ -208,6 +249,13 @@ export default function ExamTrendAnalysis() {
 
   const selectedTopicTrend = useMemo(() => {
     if (!analysis || !selectedTopic) return [];
+    const topic = analysis.topics.find((entry) => entry.name === selectedTopic);
+    if (topic?.trendCounts) {
+      return analysis.overallTrend.map((entry, index) => ({
+        exam: entry.exam,
+        questionCount: topic.trendCounts?.[index] ?? 0,
+      }));
+    }
     const counts = new Map<number, number>();
     analysis.topicTrends
       .filter((entry) => entry.topic === selectedTopic)
@@ -240,6 +288,7 @@ export default function ExamTrendAnalysis() {
     try {
       const parsed = parseExamTrendWorkbook(await file.arrayBuffer());
       setAnalysis(parsed);
+      setSelectedSubject(ledger[parsed.summary.subject] ? parsed.summary.subject : '');
       setSelectedTopic(parsed.topics[0]?.name ?? '');
       setSearch('');
       setShowAll(false);
@@ -256,23 +305,46 @@ export default function ExamTrendAnalysis() {
   return (
     <main className="exam-trend-page">
       <header className="trend-header">
-        <p className="trend-eyebrow">LOCAL ANALYSIS PROTOTYPE</p>
+        <p className="trend-eyebrow">NATIONAL EXAM TREND REFERENCE</p>
         <h1>国家試験過去問の出題傾向分析</h1>
-        <p>過去の出題数と中項目ごとの推移を、Excelから確認します。</p>
+        <p>全科目の分析帳簿から、過去の出題数と中項目ごとの推移を確認できます。</p>
       </header>
 
       <section className="trend-privacy" aria-label="データの取り扱い">
-        <strong>ローカル解析</strong>
-        <span>Excelはこのブラウザー内で処理します。問題文・解答を保存したり、サーバーへ送信したりしません。</span>
+        <strong>集計データ</strong>
+        <span>科目別の集計済み帳簿を表示します。手元のExcelもこのブラウザー内で処理し、問題文・解答を保存したり、サーバーへ送信したりしません。</span>
       </section>
 
       <section className="trend-upload panel">
         <div>
-          <h2>分析Excelを読み込む</h2>
-          <p>「柔道整復学ALL.xlsx」など、出題傾向分析のExcelを選択してください。</p>
+          <h2>分析帳簿から科目を選択</h2>
+          <p>科目別の集計済みデータを表示します。手元の分析Excelも読み込めます。</p>
         </div>
+        {Object.keys(ledger).length > 0 && (
+          <label className="trend-subject-select">
+            科目
+            <select
+              value={selectedSubject}
+              onChange={(event) => {
+                const next = ledger[event.target.value];
+                if (!next) return;
+                setSelectedSubject(event.target.value);
+                setAnalysis(next);
+                setSelectedTopic(next.topics[0]?.name ?? '');
+                setSearch('');
+                setShowAll(false);
+                setFrequencyPeriod('postRevision');
+              }}
+            >
+              <option value="">帳簿から科目を選択</option>
+              {Object.values(ledger).map((report) => (
+                <option key={report.summary.subject} value={report.summary.subject}>{report.summary.subject}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="upload-button">
-          Excelを選択
+          Excelを追加で読み込む
           <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={handleUpload} />
         </label>
         {status && <p className={`upload-status ${status.kind}`} role="status">{status.message}</p>}
@@ -412,14 +484,15 @@ export default function ExamTrendAnalysis() {
           <aside className="trend-caveat">
             <strong>データの見方</strong>
             <p>出題数や割合は過去の出題を集計した記述値であり、将来の出題を予測するものではありません。分析対象に含まれない問題がある場合があります（このブックのカバー率: {analysis.summary.coveragePercent.toFixed(1)}%）。</p>
+            <p>この帳簿は科目全体の集計で、大項目別の内訳ではありません。同名の中項目が複数の大項目にある場合も区別されません。</p>
             {analysis.interpretationNote && <p>{analysis.interpretationNote}</p>}
           </aside>
         </>
       ) : (
         <section className="trend-empty panel">
           <div className="empty-icon" aria-hidden="true">↗</div>
-          <h2>分析Excelを選択してください</h2>
-          <p>読み込み後、科目全体の概要、中項目の出題頻度、選択した中項目の年度推移を表示します。</p>
+          <h2>出題傾向データを読み込んでいます</h2>
+          <p>帳簿データの読み込みに失敗した場合は、分析Excelを選択してください。</p>
         </section>
       )}
     </main>

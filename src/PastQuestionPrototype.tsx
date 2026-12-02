@@ -3,6 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import * as XLSX from '@e965/xlsx';
 import { downloadPastQuestionPdf, WATERMARK_POSITIONS } from './past-question-pdf';
 import { areaMiddleOptions, isAreaEligible, matchesQuestionArea } from './past-question-area';
+import {
+  isExamTrendLedger,
+  resolveExamTrendWorkbook,
+  summarizeTopicPeriod,
+} from './examTrendWorkbook';
+import type { ExamTrendLedger } from './examTrendWorkbook';
 import './PastQuestionPrototype.css';
 
 interface PastQuestion {
@@ -321,6 +327,8 @@ export default function PastQuestionPrototype({
   const outputRef = useRef<HTMLElement>(null);
   const answerOpenStates = useRef<boolean[] | null>(null);
   const [questions, setQuestions] = useState<PastQuestion[]>([]);
+  const [trendLedger, setTrendLedger] = useState<ExamTrendLedger | null>(null);
+  const [trendLedgerError, setTrendLedgerError] = useState('');
   const [fileName, setFileName] = useState('');
   const [storageWarning, setStorageWarning] = useState('');
   const [loading, setLoading] = useState(true);
@@ -354,6 +362,29 @@ export default function PastQuestionPrototype({
   const [currentSetId, setCurrentSetId] = useState('');
 
   useEffect(() => { setAnswerSaveStatus({}); }, [output]);
+
+  useEffect(() => {
+    if (isAcupuncture) return undefined;
+    const controller = new AbortController();
+    const loadTrendLedger = async () => {
+      try {
+        const ledgerPath = window.location.pathname.includes('/app/')
+          ? './exam-trend-ledger.json'
+          : './app/exam-trend-ledger.json';
+        const response = await fetch(ledgerPath, { signal: controller.signal });
+        if (!response.ok) throw new Error(`出題傾向データを読み込めませんでした（${response.status}）。`);
+        const loaded: unknown = await response.json();
+        if (!isExamTrendLedger(loaded)) throw new Error('出題傾向データの形式が正しくありません。');
+        setTrendLedger(loaded);
+        setTrendLedgerError('');
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        setTrendLedgerError(error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。');
+      }
+    };
+    void loadTrendLedger();
+    return () => controller.abort();
+  }, [isAcupuncture]);
 
   useEffect(() => {
     if (productionMode) {
@@ -658,6 +689,40 @@ export default function PastQuestionPrototype({
     () => areaMiddleOptions(questions, subject, selectedCategories, isAcupuncture),
     [questions, subject, selectedCategories, isAcupuncture],
   );
+  const trendReference = useMemo(() => {
+    if (!trendLedger || !subject || isAcupuncture || original) return null;
+    const analysis = resolveExamTrendWorkbook(trendLedger, subject);
+    if (!analysis) return null;
+    const selectedMiddleNames = selectedMiddles.length > 0
+      ? selectedMiddles.map((key) => key.split('\u0000')[1]).filter(Boolean)
+      : selectedCategories.length > 0
+        ? [...new Set(questions
+          .filter((question) => question.subject === subject && selectedCategories.includes(question.majorCategory))
+          .map((question) => question.middleCategory)
+          .filter(Boolean))]
+        : [];
+    const relevantTopics = selectedMiddleNames.length > 0
+      ? analysis.topics.filter((topic) => selectedMiddleNames.includes(topic.name))
+      : selectedCategories.length > 0
+        ? []
+        : analysis.topics;
+    const topics = relevantTopics.map((topic) => ({
+      ...topic,
+      recent: summarizeTopicPeriod(analysis, topic.name, 28, 34),
+    })).sort((left, right) =>
+      (right.recent?.questionCount ?? 0) - (left.recent?.questionCount ?? 0)
+        || right.questionCount - left.questionCount,
+    ).slice(0, 5);
+    const reportUrl = new URL('../exam-trend-analysis.html', window.location.href);
+    reportUrl.searchParams.set('subject', analysis.summary.subject);
+    if (topics[0]) reportUrl.searchParams.set('topic', topics[0].name);
+    return {
+      analysis,
+      topics,
+      selectedMiddleNames,
+      reportUrl: reportUrl.toString(),
+    };
+  }, [trendLedger, subject, isAcupuncture, original, selectedMiddles, selectedCategories, questions]);
   const matchesArea = (question: PastQuestion) =>
     matchesQuestionArea(question, subject, selectedCategories, selectedMiddles, isAcupuncture);
   const caseOptionAvailable = !isAcupuncture && searchMode === 'area' && questions.some((question) =>
@@ -1121,6 +1186,52 @@ export default function PastQuestionPrototype({
                   {exams.map((item) => <option key={item} value={item}>第{item}回</option>)}
                 </select>
               </label>
+            )}
+
+            {searchMode === 'area' && subject && !original && !isAcupuncture && (
+              <section className="trend-reference-panel" aria-label="国家試験の出題傾向参考">
+                <div className="trend-reference-heading">
+                  <h3>国家試験の出題傾向（参考）</h3>
+                  {trendReference && <span>{trendReference.analysis.summary.subject}・第1〜34回</span>}
+                </div>
+                {trendLedgerError && <p className="warning-message" role="alert">{trendLedgerError}</p>}
+                {!trendLedger && !trendLedgerError && <p className="muted" role="status">出題傾向データを読み込んでいます…</p>}
+                {trendLedger && !trendReference && !trendLedgerError && (
+                  <p className="muted">この科目に対応する分析帳簿がありません。</p>
+                )}
+                {trendReference && (
+                  <>
+                    <p className="trend-reference-caption">
+                      {trendReference.selectedMiddleNames.length > 0
+                        ? '選択中の領域に含まれる中項目の過去の出題数です。'
+                        : selectedCategories.length > 0
+                          ? '選択した大項目に一致する中項目データがありません。'
+                          : '科目全体で出題数の多い中項目です。'}
+                    </p>
+                    {trendReference.topics.length > 0 ? (
+                      <ul className="trend-reference-list">
+                        {trendReference.topics.map((topic) => (
+                          <li key={topic.name}>
+                            <span>{topic.name}</span>
+                            <strong>
+                              全期間 {topic.questionCount}問
+                              <small> · 第28〜34回 {topic.recent?.questionCount ?? 0}問 / {topic.recent?.examAppearances ?? 0}/{topic.recent?.examCount ?? 0}回</small>
+                            </strong>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : selectedCategories.length > 0 && (
+                      <p className="muted">帳簿内に一致する中項目名はありません。科目全体のランキングをご覧ください。</p>
+                    )}
+                    <p className="trend-reference-caveat">
+                      帳簿は科目全体の集計で、大項目別ではありません。同名の中項目が複数の大項目にある場合は区別されません。過去の頻度は次回の出題を予測するものではありません。
+                    </p>
+                    <a className="trend-reference-link" href={trendReference.reportUrl} target="_blank" rel="noopener noreferrer">
+                      出題傾向の詳細を見る
+                    </a>
+                  </>
+                )}
+              </section>
             )}
 
             <label className="field-label">

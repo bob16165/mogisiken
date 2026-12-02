@@ -17,6 +17,7 @@ export interface TopicFrequency {
   examCount: number;
   subjectPercent: number;
   scopePercent: number;
+  trendCounts?: number[];
 }
 
 export interface ExamYearTrend {
@@ -38,6 +39,64 @@ export interface ExamTrendWorkbook {
   overallTrend: ExamYearTrend[];
   topicTrends: TopicExamTrend[];
   interpretationNote: string;
+}
+
+export type ExamTrendLedger = Record<string, ExamTrendWorkbook>;
+
+const SUBJECT_ALIASES: Record<string, string> = {
+  'リハビリ医学': 'リハ医学',
+  '柔整理論': '柔道整復学',
+};
+
+export function isExamTrendLedger(value: unknown): value is ExamTrendLedger {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([subject, report]) => {
+    if (!report || typeof report !== 'object') return false;
+    const candidate = report as Partial<ExamTrendWorkbook>;
+    return candidate.summary?.subject === subject
+      && Array.isArray(candidate.topics)
+      && Array.isArray(candidate.overallTrend)
+      && Array.isArray(candidate.topicTrends);
+  });
+}
+
+export function resolveExamTrendWorkbook(ledger: ExamTrendLedger, subject: string) {
+  const key = SUBJECT_ALIASES[subject] ?? subject;
+  return ledger[key] ?? null;
+}
+
+export function summarizeTopicPeriod(
+  analysis: ExamTrendWorkbook,
+  topicName: string,
+  startExam: number,
+  endExam: number,
+) {
+  const topic = analysis.topics.find((entry) => entry.name === topicName);
+  if (!topic) return null;
+
+  const examNumbers = new Set(
+    analysis.overallTrend
+      .filter((entry) => entry.exam >= startExam && entry.exam <= endExam)
+      .map((entry) => entry.exam),
+  );
+  const counts = new Map<number, number>();
+  if (topic.trendCounts) {
+    analysis.overallTrend.forEach((entry, index) => {
+      if (examNumbers.has(entry.exam)) counts.set(entry.exam, topic.trendCounts?.[index] ?? 0);
+    });
+  } else {
+    analysis.topicTrends.forEach((entry) => {
+      if (entry.topic === topicName && examNumbers.has(entry.exam)) {
+        counts.set(entry.exam, entry.questionCount);
+      }
+    });
+  }
+
+  return {
+    questionCount: [...counts.values()].reduce((sum, count) => sum + count, 0),
+    examAppearances: [...counts.values()].filter((count) => count > 0).length,
+    examCount: examNumbers.size,
+  };
 }
 
 type SheetRow = unknown[];

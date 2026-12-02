@@ -94,6 +94,75 @@
   color: #b42318 !important;
 }
 
+.trend-reference-panel {
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #cfe2f3;
+  border-radius: 8px;
+  background: #f2f8fd;
+  color: #34495e;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.trend-reference-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.trend-reference-heading h3 {
+  margin: 0;
+  color: #1d5e91;
+  font-size: 15px;
+}
+
+.trend-reference-heading span {
+  color: #526170;
+  font-size: 12px;
+}
+
+.trend-reference-caption,
+.trend-reference-caveat {
+  margin: 7px 0;
+}
+
+.trend-reference-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trend-reference-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid #dce8f1;
+}
+
+.trend-reference-list strong {
+  color: #1f2937;
+  font-size: 12px;
+}
+
+.trend-reference-list small {
+  color: #526170;
+  font-weight: 400;
+}
+
+.trend-reference-link {
+  display: inline-block;
+  margin-top: 2px;
+  color: #1565c0;
+  font-weight: 700;
+}
+
 .legal-notice {
   border-left: 4px solid #64748b;
   background: #f8fafc;

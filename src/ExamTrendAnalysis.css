@@ -84,6 +84,26 @@
   flex: 1 1 480px;
 }
 
+.trend-subject-select {
+  display: grid;
+  flex: 0 1 230px;
+  gap: 6px;
+  color: var(--trend-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.trend-subject-select select {
+  min-height: 44px;
+  border: 1px solid #b8c5d3;
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: #fff;
+  color: var(--trend-ink);
+  font: inherit;
+  font-weight: 400;
+}
+
 .trend-upload h2,
 .section-heading h2,
 .trend-empty h2 {
