@@ -17,6 +17,10 @@ export default defineConfig({
           resolve(__dirname, 'app/national-exam-date-qual.json'),
           resolve(__dirname, 'dist/app/national-exam-date-qual.json'),
         )
+        copyFileSync(
+          resolve(__dirname, 'app/standard-source-mapping.json'),
+          resolve(__dirname, 'dist/app/standard-source-mapping.json'),
+        )
       },
     },
   ],

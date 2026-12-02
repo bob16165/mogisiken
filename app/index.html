@@ -2489,11 +2489,12 @@
                                 
                                 {isAdmin && <div style={{ marginBottom: '25px' }}>
                                     <label style={{ display: 'block', marginBottom: '8px', color: '#555', fontWeight: '500' }}>
-                                        出典マッピングファイル（任意）
+                                        出典マッピングファイル（任意・通常の試験登録では不要）
                                     </label>
                                     <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setSourceMappingFile(e.target.files[0])}
                                         style={{ width: '100%', padding: '12px', fontSize: '14px', border: '2px solid #e0e0e0', borderRadius: '6px' }} />
                                     <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
+                                        標準の科目別SETマッピングはシステムに登録済みです。通常の試験登録では選択不要です。独自マッピングを追加・更新するときだけ使用します。<br/>
                                         形式1: 科目名,番号,項目名（例: 解剖学,1,骨格系）<br/>
                                         SET形式: 科目名,SET番号,大項目,中項目（Excelはこの4列を1枚目に作成。SETごとに1行で両方登録）<br/>
                                     または「大項目・大項目番号・中項目・中項目番号・SET番号」列を持つ科目別シートのExcel。科目別シート名: 必修、解剖、生理、運動、病理、衛生、リハ、一般臨床、外科、整形、柔理<br/>
@@ -7762,6 +7763,24 @@
                         }
                         setStudentCounts(counts);
 
+                        loadStage = '標準出典マッピング';
+                        const defaultMappingResponse = await fetch('./standard-source-mapping.json', { cache: 'no-store' });
+                        if (!defaultMappingResponse.ok) {
+                            throw new Error(`標準出典マッピングを読み込めませんでした（HTTP ${defaultMappingResponse.status}）。`);
+                        }
+                        const defaultSourceMapping = await defaultMappingResponse.json();
+                        if (!defaultSourceMapping || typeof defaultSourceMapping !== 'object' || Array.isArray(defaultSourceMapping)) {
+                            throw new Error('標準出典マッピングの形式が正しくありません。');
+                        }
+
+                        const mappingObj = {};
+                        Object.entries(defaultSourceMapping).forEach(([subject, sources]) => {
+                            if (!sources || typeof sources !== 'object' || Array.isArray(sources)) {
+                                throw new Error(`標準出典マッピングの科目データが正しくありません: ${subject}`);
+                            }
+                            mappingObj[subject] = { ...sources };
+                        });
+
                         loadStage = '出典マッピング';
                         const { data: mappingData, error: mappingError } = await supabase
                             .from('source_mapping')
@@ -7769,19 +7788,12 @@
 
                         if (mappingError) throw mappingError;
 
-                        if (mappingData && mappingData.length > 0) {
-                            const mappingObj = {};
-                            mappingData.forEach(item => {
-                                const subject = item.subject_name || '全科目共通';
-                                if (!mappingObj[subject]) {
-                                    mappingObj[subject] = {};
-                                }
-                                mappingObj[subject][item.source_number] = item.item_name;
-                            });
-                            setSourceMapping(mappingObj);
-                        } else {
-                            setSourceMapping(null);
-                        }
+                        (mappingData || []).forEach(item => {
+                            const subject = item.subject_name || '全科目共通';
+                            if (!mappingObj[subject]) mappingObj[subject] = {};
+                            mappingObj[subject][item.source_number] = item.item_name;
+                        });
+                        setSourceMapping(mappingObj);
 
                         break;
                     } catch (error) {
