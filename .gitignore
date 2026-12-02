@@ -21,3 +21,7 @@ src/prototypeExamData.ts
 # Local past-question figures (not published)
 local-assets/past-question-images/
 local-assets/original-question-content/
+
+# Exam trend ledgers are private system data and must not be published to GitHub Pages.
+app/exam-trend-ledger.json
+app/exam-trend-major-ledger.json

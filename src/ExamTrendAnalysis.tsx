@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import {
   isExamTrendLedger,
   isExamTrendMajorLedger,
@@ -296,26 +297,46 @@ export default function ExamTrendAnalysis() {
   const [frequencyPeriod, setFrequencyPeriod] = useState<PeriodId>('postRevision');
   const [uploadedAnalysis, setUploadedAnalysis] = useState(false);
   const [status, setStatus] = useState<UploadStatus | null>(null);
+  const [accessStatus, setAccessStatus] = useState<'loading' | 'signedOut' | 'ready' | 'error'>('loading');
+  const [accessError, setAccessError] = useState('');
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     const loadLedger = async () => {
       try {
-        const [response, majorResponse] = await Promise.all([
-          fetch('./app/exam-trend-ledger.json', { signal: controller.signal }),
-          fetch('./app/exam-trend-major-ledger.json', { signal: controller.signal }),
-        ]);
-        if (!response.ok) throw new Error(`出題傾向データを読み込めませんでした（${response.status}）。`);
-        if (!majorResponse.ok) throw new Error(`大項目データを読み込めませんでした（${majorResponse.status}）。`);
-        const [loaded, loadedMajor]: [unknown, unknown] = await Promise.all([
-          response.json(),
-          majorResponse.json(),
-        ]);
+        const supabaseUrl = window.localStorage.getItem('mogisiken_supabase_url');
+        const supabaseAnonKey = window.localStorage.getItem('mogisiken_supabase_anon_key');
+        if (!supabaseUrl || !supabaseAnonKey) {
+          if (active) {
+            setAccessError('システムのSupabase接続設定がありません。システム画面からログインしてください。');
+            setAccessStatus('signedOut');
+          }
+          return;
+        }
+        const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        });
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) {
+          if (active) setAccessStatus('signedOut');
+          return;
+        }
+        const { data, error } = await supabase.from('exam_trend_data')
+          .select('trend_ledger, major_ledger')
+          .eq('id', 'global')
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('Supabaseに出題傾向データが登録されていません。管理者に登録を依頼してください。');
+        const loaded: unknown = data.trend_ledger;
+        const loadedMajor: unknown = data.major_ledger;
         if (!isExamTrendLedger(loaded)) throw new Error('出題傾向データの形式が正しくありません。');
         if (!isExamTrendMajorLedger(loadedMajor)) throw new Error('大項目データの形式が正しくありません。');
-        if (Object.keys(loaded).some((subject) => !loadedMajor[subject])) {
+        if (Object.keys(loaded).length !== Object.keys(loadedMajor).length ||
+          Object.keys(loaded).some((subject) => !loadedMajor[subject])) {
           throw new Error('分析帳簿と大項目データの科目が一致しません。');
         }
+        if (!active) return;
         setLedger(loaded);
         setMajorLedger(loadedMajor);
         const requestedSubject = new URLSearchParams(window.location.search).get('subject') ?? '柔道整復学';
@@ -330,16 +351,15 @@ export default function ExamTrendAnalysis() {
         const selection = findHierarchySelection(initialHierarchy, requestedMajor, requestedTopic);
         setSelectedMajor(selection?.majorName ?? '');
         setSelectedTopic(selection?.topic.name ?? initial.topics[0]?.name ?? '');
+        setAccessStatus('ready');
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return;
-        setStatus({
-          kind: 'error',
-          message: error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。',
-        });
+        if (!active) return;
+        setAccessError(error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。');
+        setAccessStatus('error');
       }
     };
     void loadLedger();
-    return () => controller.abort();
+    return () => { active = false; };
   }, []);
 
   const activePeriod = PERIODS[frequencyPeriod];
@@ -450,6 +470,25 @@ export default function ExamTrendAnalysis() {
     ? `${selectedMajor} ＞ ${selectedTopic}`
     : selectedTopic;
 
+  if (accessStatus !== 'ready') {
+    return (
+      <main className="exam-trend-page">
+        <header className="trend-header">
+          <p className="trend-eyebrow">PRIVATE SYSTEM DATA</p>
+          <h1>国家試験過去問の出題傾向分析</h1>
+        </header>
+        <section className="trend-privacy panel" role={accessStatus === 'error' ? 'alert' : 'status'}>
+          {accessStatus === 'loading'
+            ? 'システムのログイン状態と非公開データを確認しています…'
+            : accessStatus === 'signedOut'
+              ? accessError || 'この分析はシステムにログインしたユーザーのみ利用できます。'
+              : accessError}
+          {accessStatus === 'signedOut' && <p><a className="report-navigation-link" href="./app/">システムにログイン</a></p>}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="exam-trend-page">
       <header className="trend-header">
@@ -460,8 +499,8 @@ export default function ExamTrendAnalysis() {
       </header>
 
       <section className="trend-privacy" aria-label="データの取り扱い">
-        <strong>集計データ</strong>
-        <span>科目別の集計済み帳簿を表示します。手元のExcelもこのブラウザー内で処理し、問題文・解答を保存したり、サーバーへ送信したりしません。</span>
+        <strong>認証済みユーザー向けデータ</strong>
+        <span>出題傾向帳簿はRLSで保護されたSupabaseから取得します。手元のExcelはこのブラウザー内だけで処理し、サーバーには送信しません。</span>
       </section>
 
       <section className="trend-upload panel">

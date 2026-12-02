@@ -365,26 +365,33 @@ export default function PastQuestionPrototype({
 
   useEffect(() => {
     if (isAcupuncture) return undefined;
-    const controller = new AbortController();
+    if (!productionMode) {
+      setTrendLedgerError('出題傾向分析はログイン後にシステム内で利用できます。');
+      return undefined;
+    }
+    if (!supabase || accessStatus !== 'ready') return undefined;
+    let active = true;
     const loadTrendLedger = async () => {
       try {
-        const ledgerPath = window.location.pathname.includes('/app/')
-          ? './exam-trend-ledger.json'
-          : './app/exam-trend-ledger.json';
-        const response = await fetch(ledgerPath, { signal: controller.signal });
-        if (!response.ok) throw new Error(`出題傾向データを読み込めませんでした（${response.status}）。`);
-        const loaded: unknown = await response.json();
+        const { data, error } = await supabase.from('exam_trend_data')
+          .select('trend_ledger')
+          .eq('id', 'global')
+          .maybeSingle();
+        if (error) throw error;
+        const loaded: unknown = data?.trend_ledger;
+        if (!loaded) throw new Error('Supabaseに出題傾向データが登録されていません。');
         if (!isExamTrendLedger(loaded)) throw new Error('出題傾向データの形式が正しくありません。');
-        setTrendLedger(loaded);
-        setTrendLedgerError('');
+        if (active) {
+          setTrendLedger(loaded);
+          setTrendLedgerError('');
+        }
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return;
-        setTrendLedgerError(error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。');
+        if (active) setTrendLedgerError(error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。');
       }
     };
     void loadTrendLedger();
-    return () => controller.abort();
-  }, [isAcupuncture]);
+    return () => { active = false; };
+  }, [accessStatus, isAcupuncture, productionMode, supabase]);
 
   useEffect(() => {
     if (productionMode) {

@@ -83,6 +83,13 @@ CREATE TABLE source_mapping (
   UNIQUE(school_id, subject_name, source_number)
 );
 
+CREATE TABLE exam_trend_data (
+  id TEXT PRIMARY KEY DEFAULT 'global' CHECK (id = 'global'),
+  trend_ledger JSONB NOT NULL CHECK (jsonb_typeof(trend_ledger) = 'object'),
+  major_ledger JSONB NOT NULL CHECK (jsonb_typeof(major_ledger) = 'object'),
+  updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
 CREATE TABLE student_chat_messages (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   exam_id UUID REFERENCES exams(id) ON DELETE SET NULL,
@@ -184,6 +191,7 @@ ALTER TABLE student_master ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE student_exam_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE source_mapping ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exam_trend_data ENABLE ROW LEVEL SECURITY;
 ALTER TABLE student_chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE student_study_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE maintenance_announcements ENABLE ROW LEVEL SECURITY;
@@ -196,6 +204,7 @@ ALTER TABLE student_master FORCE ROW LEVEL SECURITY;
 ALTER TABLE exams FORCE ROW LEVEL SECURITY;
 ALTER TABLE student_exam_results FORCE ROW LEVEL SECURITY;
 ALTER TABLE source_mapping FORCE ROW LEVEL SECURITY;
+ALTER TABLE exam_trend_data FORCE ROW LEVEL SECURITY;
 ALTER TABLE student_chat_messages FORCE ROW LEVEL SECURITY;
 ALTER TABLE student_study_tasks FORCE ROW LEVEL SECURITY;
 ALTER TABLE maintenance_announcements FORCE ROW LEVEL SECURITY;
@@ -203,9 +212,11 @@ ALTER TABLE maintenance_announcement_reads FORCE ROW LEVEL SECURITY;
 
 -- anonロールから業務テーブルへ直接到達できないようにする。
 REVOKE ALL ON TABLE schools, app_users, student_master, exams, student_exam_results,
-  source_mapping, student_chat_messages, student_study_tasks,
+  source_mapping, exam_trend_data, student_chat_messages, student_study_tasks,
   maintenance_announcements, maintenance_announcement_reads FROM anon;
 
+REVOKE ALL ON TABLE exam_trend_data FROM PUBLIC, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE exam_trend_data TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE maintenance_announcements TO authenticated;
 GRANT SELECT, INSERT ON TABLE maintenance_announcement_reads TO authenticated;
 
@@ -222,6 +233,9 @@ CREATE POLICY results_read ON student_exam_results FOR SELECT TO authenticated U
 CREATE POLICY results_teacher_write ON student_exam_results FOR ALL TO authenticated USING (public.is_teacher_of(school_id)) WITH CHECK (public.is_teacher_of(school_id));
 CREATE POLICY source_mapping_read ON source_mapping FOR SELECT TO authenticated USING (school_id IS NULL OR public.is_teacher_of(school_id) OR EXISTS (SELECT 1 FROM app_users u WHERE u.id = auth.uid() AND u.school_id = source_mapping.school_id));
 CREATE POLICY source_mapping_admin_write ON source_mapping FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY exam_trend_data_read ON exam_trend_data FOR SELECT TO authenticated USING (EXISTS (SELECT 1 FROM app_users u WHERE u.id = auth.uid()));
+CREATE POLICY exam_trend_data_admin_insert ON exam_trend_data FOR INSERT TO authenticated WITH CHECK (public.is_admin());
+CREATE POLICY exam_trend_data_admin_update ON exam_trend_data FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
 CREATE POLICY chat_owner_read ON student_chat_messages FOR SELECT TO authenticated USING (public.is_student_owner(school_id, student_id) OR public.is_teacher_of(school_id));
 CREATE POLICY chat_owner_user_insert ON student_chat_messages FOR INSERT TO authenticated WITH CHECK (role = 'user' AND public.is_student_owner(school_id, student_id));
 CREATE POLICY chat_owner_user_update ON student_chat_messages FOR UPDATE TO authenticated USING (role = 'user' AND public.is_student_owner(school_id, student_id)) WITH CHECK (role = 'user' AND public.is_student_owner(school_id, student_id));

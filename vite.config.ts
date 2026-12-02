@@ -17,10 +17,6 @@ export default defineConfig({
           resolve(__dirname, 'app/national-exam-date-qual.json'),
           resolve(__dirname, 'dist/app/national-exam-date-qual.json'),
         )
-        copyFileSync(
-          resolve(__dirname, 'app/exam-trend-ledger.json'),
-          resolve(__dirname, 'dist/app/exam-trend-ledger.json'),
-        )
       },
     },
   ],

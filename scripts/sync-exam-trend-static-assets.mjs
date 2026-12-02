@@ -61,9 +61,4 @@ for (const file of await readdir(staticAssetDirectory)) {
   await copyFile(join(staticAssetDirectory, file), join(previewAssetDirectory, file))
 }
 await copyFile(productionPagePath, join(root, 'dist/exam-trend-analysis.html'))
-const previewDataDirectory = join(root, 'dist/app')
-await mkdir(previewDataDirectory, { recursive: true })
-await copyFile(join(root, 'app/exam-trend-ledger.json'), join(previewDataDirectory, 'exam-trend-ledger.json'))
-await copyFile(join(root, 'app/exam-trend-major-ledger.json'), join(previewDataDirectory, 'exam-trend-major-ledger.json'))
-
 console.log(`Synced ${copiedChunks.size} JavaScript chunks and stylesheet to ${staticAssetDirectory}`)
