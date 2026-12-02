@@ -27,6 +27,8 @@ export default defineConfig({
         app: resolve(__dirname, 'app/index.html'),
         pastQuestionStudentBuild: resolve(__dirname, 'scripts/past-question-student-build.html'),
         qualificationPrototype: resolve(__dirname, 'qualification-prototype.html'),
+        examTrendAnalysis: resolve(__dirname, 'exam-trend-analysis.html'),
+        middleItemPreview: resolve(__dirname, 'middle-item-preview.html'),
         pastQuestionPrototype: resolve(__dirname, 'past-question-prototype.html'),
       },
     },

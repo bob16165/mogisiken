@@ -1,0 +1,130 @@
+import * as XLSX from '@e965/xlsx';
+
+export interface ExamTrendSummary {
+  subject: string;
+  scope: string;
+  topicCount: number;
+  analyzedQuestionCount: number;
+  allQuestionCount: number;
+  coveragePercent: number;
+  examsWithTopics: number;
+  availableExamCount: number;
+}
+
+export interface TopicFrequency {
+  name: string;
+  questionCount: number;
+  examCount: number;
+  subjectPercent: number;
+  scopePercent: number;
+}
+
+export interface ExamYearTrend {
+  exam: number;
+  analyzedQuestionCount: number;
+  allQuestionCount: number;
+  questionCount: number;
+}
+
+export interface TopicExamTrend {
+  exam: number;
+  topic: string;
+  questionCount: number;
+}
+
+export interface ExamTrendWorkbook {
+  summary: ExamTrendSummary;
+  topics: TopicFrequency[];
+  overallTrend: ExamYearTrend[];
+  topicTrends: TopicExamTrend[];
+  interpretationNote: string;
+}
+
+type SheetRow = unknown[];
+
+const SHEETS = {
+  summary: '1_分析概要',
+  topics: '2_中項目別の出題状況',
+  overallTrend: '3_対象中項目の年度推移',
+  topicTrends: '4_中項目別の年度推移',
+  notes: '6_解釈上の注意',
+} as const;
+
+const text = (value: unknown) => String(value ?? '').trim();
+
+function numberValue(value: unknown, label: string): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw new Error(`${label}の数値を読み取れません。`);
+  return parsed;
+}
+
+function rowsFor(workbook: XLSX.WorkBook, sheetName: string): SheetRow[] {
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) throw new Error(`「${sheetName}」シートが見つかりません。`);
+  return XLSX.utils.sheet_to_json<SheetRow>(sheet, { header: 1, defval: '', raw: false });
+}
+
+function columnIndex(headers: SheetRow, name: string, sheetName: string): number {
+  const index = headers.findIndex((value) => text(value) === name);
+  if (index < 0) throw new Error(`「${sheetName}」シートに「${name}」列がありません。`);
+  return index;
+}
+
+function cell(row: SheetRow, headers: SheetRow, name: string, sheetName: string) {
+  return row[columnIndex(headers, name, sheetName)];
+}
+
+export function parseExamTrendWorkbook(buffer: ArrayBuffer): ExamTrendWorkbook {
+  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+
+  const summaryRows = rowsFor(workbook, SHEETS.summary);
+  const summaryHeaders = summaryRows[0] ?? [];
+  const summaryRow = summaryRows[1];
+  if (!summaryRow) throw new Error('分析概要のデータがありません。');
+  const summary: ExamTrendSummary = {
+    subject: text(cell(summaryRow, summaryHeaders, '科目', SHEETS.summary)),
+    scope: text(cell(summaryRow, summaryHeaders, '分析対象回', SHEETS.summary)),
+    topicCount: numberValue(cell(summaryRow, summaryHeaders, '対象中項目数', SHEETS.summary), '対象中項目数'),
+    analyzedQuestionCount: numberValue(cell(summaryRow, summaryHeaders, '対象問題数', SHEETS.summary), '対象問題数'),
+    allQuestionCount: numberValue(cell(summaryRow, summaryHeaders, '大項目の問題数', SHEETS.summary), '大項目の問題数'),
+    coveragePercent: numberValue(cell(summaryRow, summaryHeaders, '大項目内割合(%)', SHEETS.summary), '大項目内割合'),
+    examsWithTopics: numberValue(cell(summaryRow, summaryHeaders, '対象が出題された回数', SHEETS.summary), '対象が出題された回数'),
+    availableExamCount: numberValue(cell(summaryRow, summaryHeaders, '集計可能回数', SHEETS.summary), '集計可能回数'),
+  };
+
+  const topicRows = rowsFor(workbook, SHEETS.topics);
+  const topicHeaders = topicRows[0] ?? [];
+  const topics = topicRows.slice(1).filter((row) => text(row[0])).map((row): TopicFrequency => ({
+    name: text(cell(row, topicHeaders, '中項目', SHEETS.topics)),
+    questionCount: numberValue(cell(row, topicHeaders, '対象期間出題数', SHEETS.topics), '対象期間出題数'),
+    examCount: numberValue(cell(row, topicHeaders, '出題回数', SHEETS.topics), '出題回数'),
+    subjectPercent: numberValue(cell(row, topicHeaders, '大項目内割合(%)', SHEETS.topics), '大項目内割合'),
+    scopePercent: numberValue(cell(row, topicHeaders, '分析範囲内割合(%)', SHEETS.topics), '分析範囲内割合'),
+  }));
+  if (topics.length === 0) throw new Error('中項目別の集計データがありません。');
+
+  const overallRows = rowsFor(workbook, SHEETS.overallTrend);
+  const overallHeaders = overallRows[0] ?? [];
+  const overallTrend = overallRows.slice(1).filter((row) => text(row[0])).map((row): ExamYearTrend => ({
+    exam: numberValue(cell(row, overallHeaders, '回', SHEETS.overallTrend), '回'),
+    analyzedQuestionCount: numberValue(cell(row, overallHeaders, '対象中項目の問題数', SHEETS.overallTrend), '対象中項目の問題数'),
+    allQuestionCount: numberValue(cell(row, overallHeaders, '大項目の問題数', SHEETS.overallTrend), '大項目の問題数'),
+    questionCount: numberValue(cell(row, overallHeaders, '分析範囲の問題数', SHEETS.overallTrend), '分析範囲の問題数'),
+  }));
+
+  const trendRows = rowsFor(workbook, SHEETS.topicTrends);
+  const trendHeaders = trendRows[0] ?? [];
+  const topicTrends = trendRows.slice(1).filter((row) => text(row[0]) && text(row[1])).map((row): TopicExamTrend => ({
+    exam: numberValue(cell(row, trendHeaders, '回', SHEETS.topicTrends), '回'),
+    topic: text(cell(row, trendHeaders, '中項目', SHEETS.topicTrends)),
+    questionCount: numberValue(cell(row, trendHeaders, '問題数', SHEETS.topicTrends), '問題数'),
+  }));
+
+  const noteRows = rowsFor(workbook, SHEETS.notes);
+  const interpretationNote = text(noteRows[1]?.[0]);
+  if (!summary.subject || topics.length !== summary.topicCount || overallTrend.length === 0 || topicTrends.length === 0) {
+    throw new Error('Excelの集計内容に不足があります。元の分析ブックを選択してください。');
+  }
+
+  return { summary, topics, overallTrend, topicTrends, interpretationNote };
+}

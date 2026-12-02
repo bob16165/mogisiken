@@ -527,7 +527,7 @@
         }
 
         // 全試験累積と直近3回分の苦手領域を計算する関数
-        function calculateWeakAreas(allExams, studentId) {
+        function calculateWeakAreas(allExams, studentId, sourceMapping) {
             const weakAreas = {};
             const examsWithStudent = allExams
                 .map(exam => ({ exam, student: exam.students.find(s => s.studentId === studentId) }))
@@ -551,21 +551,24 @@
                     questions.forEach(q => {
                         const isCorrect = isQuestionCorrect(q, exam.questionOverrides?.[subjectName]?.[String(q.questionNumber)]);
                         if (isCorrect === null) return;
-                        if (q.source && q.correctAnswer !== undefined) {
-                            if (!weakAreas[subjectName][q.source]) {
-                                weakAreas[subjectName][q.source] = {
+                        if (q.correctAnswer !== undefined) {
+                            const area = resolveAnalysisArea(q, subjectName, sourceMapping);
+                            const areaKey = JSON.stringify([area.majorName, area.middleName]);
+                            if (!weakAreas[subjectName][areaKey]) {
+                                weakAreas[subjectName][areaKey] = {
+                                    ...area,
                                     incorrectCount: 0,
                                     questionCount: 0,
                                     recentIncorrectCount: 0,
                                     recentQuestionCount: 0
                                 };
                             }
-                            weakAreas[subjectName][q.source].questionCount++;
-                            if (isRecentExam) weakAreas[subjectName][q.source].recentQuestionCount++;
+                            weakAreas[subjectName][areaKey].questionCount++;
+                            if (isRecentExam) weakAreas[subjectName][areaKey].recentQuestionCount++;
 
                             if (isCorrect === false) {
-                                weakAreas[subjectName][q.source].incorrectCount++;
-                                if (isRecentExam) weakAreas[subjectName][q.source].recentIncorrectCount++;
+                                weakAreas[subjectName][areaKey].incorrectCount++;
+                                if (isRecentExam) weakAreas[subjectName][areaKey].recentIncorrectCount++;
                             }
                         }
                     });
@@ -600,13 +603,16 @@
                         if ((question.correctRate ?? 0) < 50) return;
 
                         const source = question.source || '出典未設定';
+                        const area = resolveAnalysisArea(question, subjectName, sourceMapping);
                         const item = {
                             examName: exam.examName,
                             subjectName,
                             questionNumber: question.questionNumber,
                             correctRate: question.correctRate,
                             source,
-                            displaySource: convertSourceToName(source, subjectName, sourceMapping),
+                            majorName: area.majorName,
+                            middleName: area.middleName,
+                            displaySource: area.displaySource,
                             userAnswer: formatAnswer(question.userAnswer),
                             correctAnswer: formatAnswer(question.correctAnswer)
                         };
@@ -641,20 +647,137 @@
         }
 
         // 出典番号を項目名に変換する関数
+        function getSourceMappingValue(source, subjectName, sourceMapping) {
+            return sourceMapping?.[subjectName]?.[source]
+                || sourceMapping?.['全科目共通']?.[source]
+                || sourceMapping?.all?.[source];
+        }
+
         function convertSourceToName(source, subjectName, sourceMapping) {
-            if (!sourceMapping || !source) return source;
-            
-            // 科目別マッピングがある場合
-            if (sourceMapping[subjectName] && sourceMapping[subjectName][source]) {
-                return sourceMapping[subjectName][source];
+            return getSourceMappingValue(source, subjectName, sourceMapping) || source;
+        }
+
+        function parseAnalysisAreaHierarchy(value) {
+            if (typeof value !== 'string') return null;
+            const separatorIndex = value.indexOf(' ＞ ');
+            if (separatorIndex < 0) return null;
+            const majorName = value.slice(0, separatorIndex).trim();
+            const middleName = value.slice(separatorIndex + 3).trim();
+            return majorName && middleName ? { majorName, middleName } : null;
+        }
+
+        function resolveAnalysisArea(question, subjectName, sourceMapping) {
+            const source = question?.source || '出典未設定';
+            const questionNumber = String(question?.questionNumber || '');
+            const setKey = `MIDDLE_SET_${source}`;
+            const questionKey = `MIDDLE_${questionNumber}`;
+            const majorSetKey = `MIDDLE_MAJOR_SET_${source}`;
+            const majorQuestionKey = `MIDDLE_MAJOR_${questionNumber}`;
+            const mappedMiddleItem = getSourceMappingValue(setKey, subjectName, sourceMapping)
+                || getSourceMappingValue(questionKey, subjectName, sourceMapping);
+            const mappedMajorItem = getSourceMappingValue(majorSetKey, subjectName, sourceMapping)
+                || getSourceMappingValue(majorQuestionKey, subjectName, sourceMapping);
+            const hierarchy = parseAnalysisAreaHierarchy(mappedMiddleItem);
+            if (hierarchy) {
+                return {
+                    ...hierarchy,
+                    displaySource: `${hierarchy.majorName} ＞ ${hierarchy.middleName}`
+                };
             }
-            
-            // 全体マッピングがある場合
-            if (sourceMapping['all'] && sourceMapping['all'][source]) {
-                return sourceMapping['all'][source];
+            if (mappedMajorItem && mappedMiddleItem) {
+                return {
+                    majorName: String(mappedMajorItem),
+                    middleName: String(mappedMiddleItem),
+                    displaySource: `${mappedMajorItem} ＞ ${mappedMiddleItem}`
+                };
             }
-            
-            return source; // マッピングがなければそのまま返す
+            if (mappedMiddleItem) {
+                const middleName = String(mappedMiddleItem);
+                const majorName = mappedMajorItem ? String(mappedMajorItem) : '大項目未設定';
+                return {
+                    majorName,
+                    middleName,
+                    displaySource: `${majorName} ＞ ${middleName}`
+                };
+            }
+            if (mappedMajorItem) {
+                const majorName = String(mappedMajorItem);
+                return { majorName, middleName: null, displaySource: majorName };
+            }
+            const majorName = convertSourceToName(source, subjectName, sourceMapping) || source;
+            return { majorName, middleName: null, displaySource: majorName };
+        }
+
+        function resolveAnalysisAreaName(question, subjectName, sourceMapping) {
+            return resolveAnalysisArea(question, subjectName, sourceMapping).displaySource;
+        }
+
+        function buildMiddleItemMappingInsertRecords(mapping, existingRows) {
+            const existingByKey = new Map();
+            (existingRows || []).forEach(row => {
+                const key = JSON.stringify([row.subject_name, row.source_number]);
+                const existingName = existingByKey.get(key);
+                if (existingName !== undefined && existingName !== row.item_name) {
+                    throw new Error(`登録済みの中項目マッピングが重複しています: ${row.source_number}`);
+                }
+                existingByKey.set(key, row.item_name);
+            });
+
+            const records = [];
+            Object.entries(mapping || {}).forEach(([subject, sources]) => {
+                Object.entries(sources || {}).forEach(([sourceNumber, itemName]) => {
+                    if (!subject.trim() || !sourceNumber.startsWith('MIDDLE_') || !itemName.trim()) {
+                        throw new Error('中項目マッピングCSVの科目名・番号・項目名を確認してください。');
+                    }
+                    const subjectName = subject === '全科目共通' ? null : subject;
+                    const key = JSON.stringify([subjectName, sourceNumber]);
+                    const existingName = existingByKey.get(key);
+                    if (existingName !== undefined) {
+                        if (existingName !== itemName) {
+                            throw new Error(
+                                `登録済みの中項目名とCSVの内容が異なります: ${subject} / ${sourceNumber}。既存データは変更していません。`
+                            );
+                        }
+                        return;
+                    }
+                    records.push({
+                        school_id: null,
+                        subject_name: subjectName,
+                        source_number: sourceNumber,
+                        item_name: itemName
+                    });
+                    existingByKey.set(key, itemName);
+                });
+            });
+            if (records.length === 0 && Object.keys(mapping || {}).length === 0) {
+                throw new Error('中項目マッピングCSVに登録するデータがありません。');
+            }
+            return records;
+        }
+
+        function parseMiddleItemMappingCsv(csvText) {
+            const lines = String(csvText ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
+            if (lines.length < 2) throw new Error('登録対象のデータ行がありません。');
+            const headers = parseCsvLine(lines[0]);
+            if (headers.length !== 3 || headers[0] !== '科目名' || headers[1] !== '番号' || headers[2] !== '項目名') {
+                throw new Error('中項目分析用CSV（科目名,番号,項目名）を選択してください。');
+            }
+
+            const mapping = {};
+            const seenKeys = new Set();
+            lines.slice(1).forEach((line, index) => {
+                const values = parseCsvLine(line);
+                if (values.length !== 3 || !values[0] || !values[1].startsWith('MIDDLE_') || !values[2]) {
+                    throw new Error(`${index + 2}行目の科目名・中項目キー・項目名を確認してください。`);
+                }
+                const key = JSON.stringify([values[0], values[1]]);
+                if (seenKeys.has(key)) throw new Error(`${index + 2}行目の中項目キーが重複しています。`);
+                seenKeys.add(key);
+                if (!mapping[values[0]]) mapping[values[0]] = {};
+                mapping[values[0]][values[1]] = values[2];
+            });
+            if (seenKeys.size === 0) throw new Error('登録対象の中項目マッピングがありません。');
+            return { mapping, rowCount: seenKeys.size };
         }
 
         // 解答を文字列に変換（配列の場合はカンマ区切り）
@@ -774,7 +897,7 @@
                                         )}
                                         {!hideCorrectAnswer && (
                                             <td style={{ padding: '8px', fontSize: '12px' }}>
-                                                {convertSourceToName(q.source, subjectName, sourceMapping)}
+                                                {resolveAnalysisAreaName(q, subjectName, sourceMapping)}
                                             </td>
                                         )}
                                     </tr>
@@ -830,11 +953,12 @@
                         questions.forEach(question => {
                             const correct = isQuestionCorrect(question);
                             if (correct === null) return;
-                            const source = question.source || '出典未設定';
-                            if (!areasBySubject[subjectName][source]) {
-                                areasBySubject[subjectName][source] = {
-                                    source,
-                                    displaySource: convertSourceToName(source, subjectName, sourceMapping) || '領域未設定',
+                            const areaInfo = resolveAnalysisArea(question, subjectName, sourceMapping);
+                            const areaKey = JSON.stringify([areaInfo.majorName, areaInfo.middleName]);
+                            if (!areasBySubject[subjectName][areaKey]) {
+                                areasBySubject[subjectName][areaKey] = {
+                                    source: areaKey,
+                                    ...areaInfo,
                                     questionNumbers: new Set(),
                                     correctCount: 0,
                                     incorrectCount: 0,
@@ -843,7 +967,7 @@
                                     discriminationCount: 0
                                 };
                             }
-                            const area = areasBySubject[subjectName][source];
+                            const area = areasBySubject[subjectName][areaKey];
                             area.questionNumbers.add(String(question.questionNumber));
                             area.responseCount++;
                             if (correct) {
@@ -859,14 +983,12 @@
                     });
                 });
 
-                return subjects.map(subjectName => ({
-                    subjectName,
-                    areas: Object.values(areasBySubject[subjectName] || {})
+                return subjects.map(subjectName => {
+                    const leafAreas = Object.values(areasBySubject[subjectName] || {})
                         .map(area => ({
-                            source: area.source,
-                            displaySource: area.displaySource,
+                            ...area,
+                            questionNumbers: [...area.questionNumbers],
                             questionCount: area.questionNumbers.size,
-                            incorrectCount: area.incorrectCount,
                             averageCorrectRate: area.responseCount > 0
                                 ? Math.round(area.correctCount / area.responseCount * 100)
                                 : null,
@@ -876,14 +998,64 @@
                         }))
                         .filter(area => !remedialOnly
                             || (area.averageDiscrimination !== null
-                                && area.averageDiscrimination >= 0.2))
-                        .sort((a, b) => prioritizeDiscrimination
-                            ? (b.averageDiscrimination ?? -1) - (a.averageDiscrimination ?? -1)
+                                && area.averageDiscrimination >= 0.2));
+                    const areasByMajor = new Map();
+                    leafAreas.forEach(area => {
+                        const majorName = area.majorName || area.displaySource;
+                        if (!areasByMajor.has(majorName)) {
+                            areasByMajor.set(majorName, {
+                                source: majorName,
+                                majorName,
+                                displaySource: majorName,
+                                questionNumbers: new Set(),
+                                correctCount: 0,
+                                incorrectCount: 0,
+                                responseCount: 0,
+                                discriminationTotal: 0,
+                                discriminationCount: 0,
+                                middleItems: []
+                            });
+                        }
+                        const major = areasByMajor.get(majorName);
+                        area.questionNumbers.forEach(questionNumber => major.questionNumbers.add(questionNumber));
+                        major.correctCount += area.correctCount;
+                        major.incorrectCount += area.incorrectCount;
+                        major.responseCount += area.responseCount;
+                        major.discriminationTotal += area.discriminationTotal;
+                        major.discriminationCount += area.discriminationCount;
+                        if (area.middleName) {
+                            major.middleItems.push({
+                                ...area,
+                                displaySource: area.middleName
+                            });
+                        }
+                    });
+                    const majorAreas = [...areasByMajor.values()].map(area => ({
+                        ...area,
+                        questionCount: area.questionNumbers.size,
+                        averageCorrectRate: area.responseCount > 0
+                            ? Math.round(area.correctCount / area.responseCount * 100)
+                            : null,
+                        averageDiscrimination: area.discriminationCount > 0
+                            ? Math.round(area.discriminationTotal / area.discriminationCount * 1000) / 1000
+                            : null,
+                        middleItems: area.middleItems.sort((a, b) =>
+                            b.incorrectCount - a.incorrectCount
                                 || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101)
-                            : b.incorrectCount - a.incorrectCount
-                                || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101))
-                        .slice(0, 3)
-                })).filter(item => !remedialOnly || item.areas.length > 0 || subjects.includes(item.subjectName));
+                        )
+                    }));
+
+                    return {
+                        subjectName,
+                        areas: majorAreas
+                            .sort((a, b) => prioritizeDiscrimination
+                                ? (b.averageDiscrimination ?? -1) - (a.averageDiscrimination ?? -1)
+                                    || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101)
+                                : b.incorrectCount - a.incorrectCount
+                                    || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101))
+                            .slice(0, 3)
+                    };
+                }).filter(item => !remedialOnly || item.areas.length > 0 || subjects.includes(item.subjectName));
             };
 
             const summarizeDiscriminationQuestions = (results) => {
@@ -900,7 +1072,7 @@
                             if (!questionsBySubject[subjectName][key]) {
                                 questionsBySubject[subjectName][key] = {
                                     source,
-                                    displaySource: convertSourceToName(source, subjectName, sourceMapping) || '領域未設定',
+                                    displaySource: resolveAnalysisArea(question, subjectName, sourceMapping).displaySource || '領域未設定',
                                     questionNumber: question.questionNumber,
                                     correlWithTotal: question.correlWithTotal,
                                     studentCount: 0,
@@ -944,6 +1116,29 @@
         function TeacherExamReview({ allResults, sourceMapping, isDemoAccount = false }) {
             const analysis = buildTeacherReviewAnalysis(allResults, sourceMapping);
 
+            const renderAreaMetrics = (area, showDiscrimination) => (
+                <>
+                    <span style={{ marginLeft: '8px', fontSize: '12px', color: '#546e7a' }}>
+                        出題数 {area.questionCount}問
+                    </span>
+                    {!showDiscrimination && (
+                        <span style={{ marginLeft: '8px', fontSize: '12px', color: '#c62828' }}>
+                            誤答 {area.incorrectCount}問
+                        </span>
+                    )}
+                    {showDiscrimination && area.averageDiscrimination !== null && (
+                        <span style={{ marginLeft: '8px', fontSize: '12px', color: '#6a1b9a', fontWeight: '600' }}>
+                            平均識別係数 r={area.averageDiscrimination.toFixed(3)}
+                        </span>
+                    )}
+                    {area.averageCorrectRate !== null && (
+                        <span style={{ marginLeft: '8px', fontSize: '12px', color: '#546e7a' }}>
+                            平均正答率 {area.averageCorrectRate}%
+                        </span>
+                    )}
+                </>
+            );
+
             const renderAreas = (areaGroups, emptyMessage, showDiscrimination = false, showEmptySubjects = false) => {
                 if (areaGroups.length === 0) return <p style={{ margin: 0, color: '#666' }}>{emptyMessage}</p>;
                 return areaGroups.map(group => (
@@ -955,24 +1150,26 @@
                             <ol style={{ margin: 0, paddingLeft: '24px' }}>
                                 {group.areas.map(area => (
                                     <li key={`${group.subjectName}-${area.source}`} style={{ padding: '4px 0', color: '#37474f' }}>
-                                        <strong>{area.displaySource}</strong>
-                                        <span style={{ marginLeft: '8px', fontSize: '12px', color: '#546e7a' }}>
-                                            出題数 {area.questionCount}問
-                                        </span>
-                                        {!showDiscrimination && (
-                                            <span style={{ marginLeft: '8px', fontSize: '12px', color: '#c62828' }}>
-                                                誤答 {area.incorrectCount}問
-                                            </span>
-                                        )}
-                                        {showDiscrimination && area.averageDiscrimination !== null && (
-                                            <span style={{ marginLeft: '8px', fontSize: '12px', color: '#6a1b9a', fontWeight: '600' }}>
-                                                平均識別係数 r={area.averageDiscrimination.toFixed(3)}
-                                            </span>
-                                        )}
-                                        {area.averageCorrectRate !== null && (
-                                            <span style={{ marginLeft: '8px', fontSize: '12px', color: '#546e7a' }}>
-                                                平均正答率 {area.averageCorrectRate}%
-                                            </span>
+                                        {area.middleItems.length > 0 ? (
+                                            <details>
+                                                <summary style={{ cursor: 'pointer' }}>
+                                                    <strong>{area.displaySource}</strong>
+                                                    {renderAreaMetrics(area, showDiscrimination)}
+                                                </summary>
+                                                <ol style={{ margin: '6px 0 0 0', paddingLeft: '24px' }}>
+                                                    {area.middleItems.map(middleItem => (
+                                                        <li key={`${area.source}-${middleItem.middleName}`} style={{ padding: '3px 0' }}>
+                                                            <strong>{middleItem.displaySource}</strong>
+                                                            {renderAreaMetrics(middleItem, showDiscrimination)}
+                                                        </li>
+                                                    ))}
+                                                </ol>
+                                            </details>
+                                        ) : (
+                                            <>
+                                                <strong>{area.displaySource}</strong>
+                                                {renderAreaMetrics(area, showDiscrimination)}
+                                            </>
                                         )}
                                     </li>
                                 ))}
@@ -1176,6 +1373,10 @@
             const [answersFile, setAnswersFile] = useState(null);
             const [sourcesFile, setSourcesFile] = useState(null);
             const [sourceMappingFile, setSourceMappingFile] = useState(null);
+            const [middleMappingFile, setMiddleMappingFile] = useState(null);
+            const [pendingMiddleMapping, setPendingMiddleMapping] = useState(null);
+            const [middleMappingStatus, setMiddleMappingStatus] = useState(null);
+            const [isSavingMiddleMapping, setIsSavingMiddleMapping] = useState(false);
             const [studentMasterFile, setStudentMasterFile] = useState(null);
             const [hideCorrectAnswer, setHideCorrectAnswer] = useState(false); // 卒業判定試験フラグ
             const [error, setError] = useState('');
@@ -1184,6 +1385,65 @@
             const [masterUpdateMode, setMasterUpdateMode] = useState('add'); // 'add' or 'replace'
             const [resetParentPasswords, setResetParentPasswords] = useState(false);
             const [questionLayout, setQuestionLayout] = useState(() => [{ section: '前半', start: '', end: '', subject: '' }]);
+            const supabaseTarget = (() => {
+                try {
+                    return new URL(SUPABASE_URL).host;
+                } catch {
+                    return SUPABASE_URL;
+                }
+            })();
+
+            const handleMiddleMappingPreview = async () => {
+                setMiddleMappingStatus(null);
+                setPendingMiddleMapping(null);
+                if (!middleMappingFile) {
+                    setMiddleMappingStatus({ kind: 'error', message: '中項目分析用CSVを選択してください。' });
+                    return;
+                }
+                try {
+                    const parsed = parseMiddleItemMappingCsv(await middleMappingFile.text());
+                    setPendingMiddleMapping(parsed);
+                    setMiddleMappingStatus({
+                        kind: 'success',
+                        message: `${parsed.rowCount}件を確認しました。まだDBには登録していません。`
+                    });
+                } catch (error) {
+                    setMiddleMappingStatus({
+                        kind: 'error',
+                        message: error instanceof Error ? error.message : 'CSVを確認できませんでした。'
+                    });
+                }
+            };
+
+            const handleMiddleMappingSave = async () => {
+                if (!pendingMiddleMapping || isSavingMiddleMapping) return;
+                const confirmed = window.confirm(
+                    `接続先 ${supabaseTarget} に中項目マッピング${pendingMiddleMapping.rowCount}件を追加します。\n` +
+                    '同じ対応はスキップし、既存名と異なる対応があれば登録を中止します。既存マッピングは削除しません。\n\n続行しますか？'
+                );
+                if (!confirmed) return;
+
+                setIsSavingMiddleMapping(true);
+                setMiddleMappingStatus(null);
+                try {
+                    const result = await onSourceMappingUpdate(pendingMiddleMapping.mapping);
+                    const addedCount = result?.addedCount ?? 0;
+                    const skippedCount = pendingMiddleMapping.rowCount - addedCount;
+                    setMiddleMappingStatus({
+                        kind: 'success',
+                        message: `${addedCount}件を追加しました。${skippedCount}件は登録済みのためスキップしました。`
+                    });
+                    setMiddleMappingFile(null);
+                    setPendingMiddleMapping(null);
+                } catch (error) {
+                    setMiddleMappingStatus({
+                        kind: 'error',
+                        message: error instanceof Error ? error.message : '中項目マッピングを登録できませんでした。'
+                    });
+                } finally {
+                    setIsSavingMiddleMapping(false);
+                }
+            };
 
             const handleDelete = async (index) => {
                 const exam = existingExams[index];
@@ -1452,15 +1712,15 @@
                     // 出典マッピングデータの読み込み（科目名,番号,項目名 または 番号,項目名）
                     if (isAdmin && sourceMappingFile) {
                         const mappingText = await readFileAsText(sourceMappingFile);
-                        const mappingLines = mappingText.split('\n').filter(line => line.trim());
-                        const mappingHeaders = mappingLines[0].split(',').map(h => h.trim());
+                        const mappingLines = mappingText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
+                        const mappingHeaders = parseCsvLine(mappingLines[0]);
                         
                         const newMapping = {};
                         
                         // 3列形式（科目名,番号,項目名）の場合
                         if (mappingHeaders.length >= 3) {
                             for (let i = 1; i < mappingLines.length; i++) {
-                                const values = mappingLines[i].split(',').map(v => v.trim());
+                                const values = parseCsvLine(mappingLines[i]);
                                 if (values.length >= 3) {
                                     const [subjectName, number, itemName] = values;
                                     if (!newMapping[subjectName]) {
@@ -1474,7 +1734,7 @@
                         else if (mappingHeaders.length >= 2) {
                             newMapping['全科目共通'] = {};
                             for (let i = 1; i < mappingLines.length; i++) {
-                                const values = mappingLines[i].split(',').map(v => v.trim());
+                                const values = parseCsvLine(mappingLines[i]);
                                 if (values.length >= 2) {
                                     const [number, itemName] = values;
                                     newMapping['全科目共通'][number] = itemName;
@@ -1654,7 +1914,7 @@
                     setSourcesFile(null);
                     setSourceMappingFile(null);
                 } catch (err) {
-                    setError('CSVファイルの読み込みに失敗しました: ' + err.message);
+                    setError('試験データの読み込みまたは出典マッピングの登録に失敗しました: ' + err.message);
                     setIsLoading(false);
                 }
             };
@@ -1802,6 +2062,47 @@
                         )}
                         
                         <form onSubmit={handleSubmit}>
+                            {isAdmin && <section style={{ marginBottom: '24px', padding: '16px', background: '#f2f8fd', border: '1px solid #90caf9', borderRadius: '8px' }}>
+                                <h2 style={{ margin: '0 0 8px', color: '#1565c0', fontSize: '17px' }}>中項目マッピングのみ登録</h2>
+                                <p style={{ margin: '0 0 12px', color: '#455a64', fontSize: '13px', lineHeight: 1.6 }}>
+                                    試験データは登録せず、中項目分析用CSVだけを追加します。接続先: <strong>{supabaseTarget}</strong>
+                                </p>
+                                <input
+                                    type="file"
+                                    accept=".csv,text/csv"
+                                    aria-label="中項目分析用CSV"
+                                    onChange={(event) => {
+                                        const file = event.currentTarget.files?.[0] || null;
+                                        event.currentTarget.value = '';
+                                        setMiddleMappingFile(file);
+                                        setPendingMiddleMapping(null);
+                                        setMiddleMappingStatus(null);
+                                    }}
+                                    style={{ width: '100%', padding: '10px', marginBottom: '10px', border: '1px solid #b0bec5', borderRadius: '5px', background: 'white' }}
+                                />
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                    <button
+                                        type="button"
+                                        onClick={handleMiddleMappingPreview}
+                                        disabled={!middleMappingFile || isSavingMiddleMapping}
+                                        style={{ padding: '8px 12px', border: '1px solid #1565c0', borderRadius: '5px', background: 'white', color: '#1565c0', cursor: middleMappingFile ? 'pointer' : 'not-allowed' }}
+                                    >
+                                        CSVを確認
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleMiddleMappingSave}
+                                        disabled={!pendingMiddleMapping || isSavingMiddleMapping}
+                                        style={{ padding: '8px 12px', border: 'none', borderRadius: '5px', background: pendingMiddleMapping && !isSavingMiddleMapping ? '#1565c0' : '#9e9e9e', color: 'white', cursor: pendingMiddleMapping && !isSavingMiddleMapping ? 'pointer' : 'not-allowed' }}
+                                    >
+                                        {isSavingMiddleMapping ? '登録中...' : '中項目マッピングを追加'}
+                                    </button>
+                                </div>
+                                {middleMappingStatus && <p role={middleMappingStatus.kind === 'error' ? 'alert' : 'status'} style={{ margin: '10px 0 0', color: middleMappingStatus.kind === 'error' ? '#b71c1c' : '#187044', fontSize: '13px' }}>
+                                    {middleMappingStatus.message}
+                                </p>}
+                            </section>}
+
                             <div style={{ marginBottom: '20px' }}>
                                 <label style={{ display: 'block', marginBottom: '8px', color: '#555', fontWeight: '500' }}>
                                     試験名 <span style={{ color: '#d32f2f' }}>*必須</span>
@@ -1932,7 +2233,7 @@
                                         style={{ width: '100%', padding: '12px', fontSize: '14px', border: '2px solid #e0e0e0', borderRadius: '6px' }} />
                                     <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
                                         形式1: 科目名,番号,項目名（例: 解剖学,1,骨格系）<br/>
-                                        形式2: 番号,項目名（全科目共通）
+                                        形式2: 番号,項目名（全科目共通）。中項目分析用CSVは追加のみで、同じ対応はスキップし、登録済みの名称と異なる場合は中止します。その他のCSVは既存マッピングを置き換えます。
                                     </div>
                                 </div>}
 
@@ -2389,7 +2690,7 @@
                     question.subjectName,
                     question.questionNumber,
                     `${question.correctRate}%`,
-                    convertSourceToName(question.source, question.subjectName, sourceMapping) || '出典未設定',
+                    resolveAnalysisAreaName(question, question.subjectName, sourceMapping) || '出典未設定',
                     formatAnswer(question.userAnswer) || '-',
                     formatAnswer(question.correctAnswer) || '-'
                 ];
@@ -2454,7 +2755,7 @@
                         formatAnswer(q.correctAnswer),
                         correct ? '○' : '×',
                         q.correctRate ? `${q.correctRate}%` : '',
-                        convertSourceToName(q.source, subjectName, sourceMapping)
+                        resolveAnalysisAreaName(q, subjectName, sourceMapping)
                     );
                 }
 
@@ -3130,6 +3431,30 @@
                     ? examList.slice(selectedWindowStart, selectedExamIndex + 1)
                     : []
             );
+            const addAreaCount = (counts, area) => {
+                if (!Object.prototype.hasOwnProperty.call(counts, area.majorName)) {
+                    counts[area.majorName] = {
+                        source: area.majorName,
+                        displaySource: area.majorName,
+                        count: 0,
+                        middleItemCounts: Object.create(null)
+                    };
+                }
+                const major = counts[area.majorName];
+                major.count += 1;
+                if (area.middleName) {
+                    major.middleItemCounts[area.middleName] = (major.middleItemCounts[area.middleName] || 0) + 1;
+                }
+            };
+            const summarizeAreaCounts = counts => Object.values(counts)
+                .sort((a, b) => b.count - a.count || a.displaySource.localeCompare(b.displaySource))
+                .slice(0, 3)
+                .map(area => ({
+                    ...area,
+                    middleItems: Object.entries(area.middleItemCounts)
+                        .map(([middleName, count]) => ({ middleName, count }))
+                        .sort((a, b) => b.count - a.count || a.middleName.localeCompare(b.middleName))
+                }));
 
             trackedSubjects.forEach(subjectName => {
                 subjectAnalytics[subjectName] = {
@@ -3143,8 +3468,8 @@
                     highCorrectRateQuestionCount: 0,
                     midCorrectRateMisses: 0,
                     examPerformance: [],
-                    sourceCounts: {},
-                    focusSourceCounts: {},
+                    sourceCounts: Object.create(null),
+                    focusSourceCounts: Object.create(null),
                     relatedQuestions: [],
                     correlSum: 0,
                     correlCount: 0
@@ -3237,6 +3562,7 @@
                         }
                         if (correct !== false) return;
 
+                        const area = resolveAnalysisArea(question, subjectName, sourceMapping);
                         const source = question.source || '出典未設定';
                         const questionCorrectRate = question.correctRate || 0;
                         analytics.wrongCount += 1;
@@ -3253,9 +3579,9 @@
                             examPerformance.midCorrectRateMisses += 1;
                         }
                         if (selectedExamHistory.has(exam)) {
-                            analytics.sourceCounts[source] = (analytics.sourceCounts[source] || 0) + 1;
+                            addAreaCount(analytics.sourceCounts, area);
                             if (questionCorrectRate >= 50) {
-                                analytics.focusSourceCounts[source] = (analytics.focusSourceCounts[source] || 0) + 1;
+                                addAreaCount(analytics.focusSourceCounts, area);
                             }
                         }
                         analytics.relatedQuestions.push({
@@ -3265,7 +3591,9 @@
                             correctRate: question.correctRate ?? null,
                             correlWithTotal: question.correlWithTotal ?? null,
                             source,
-                            displaySource: convertSourceToName(source, subjectName, sourceMapping),
+                            majorName: area.majorName,
+                            middleName: area.middleName,
+                            displaySource: area.displaySource,
                             userAnswer: formatAnswer(question.userAnswer),
                             correctAnswer: displayCorrectAnswer(question),
                             isCurrentExam,
@@ -3360,22 +3688,8 @@
                     const weightedWrongCount = examPerformance.reduce((sum, record) => sum + record.wrongCount * record.examWeight, 0);
                     const weightedQuestionCount = examPerformance.reduce((sum, record) => sum + record.questionCount * record.examWeight, 0);
                     const isFourCoreSubject = usesCoreSubjectGate && fourCoreSubjects.includes(item.subjectName);
-                    const dominantSources = Object.entries(item.sourceCounts)
-                        .sort((a, b) => b[1] - a[1])
-                        .slice(0, 3)
-                        .map(([source, count]) => ({
-                            source,
-                            count,
-                            displaySource: convertSourceToName(source, item.subjectName, sourceMapping)
-                        }));
-                    const focusDominantSources = Object.entries(item.focusSourceCounts)
-                        .sort((a, b) => b[1] - a[1])
-                        .slice(0, 3)
-                        .map(([source, count]) => ({
-                            source,
-                            count,
-                            displaySource: convertSourceToName(source, item.subjectName, sourceMapping)
-                        }));
+                    const dominantSources = summarizeAreaCounts(item.sourceCounts);
+                    const focusDominantSources = summarizeAreaCounts(item.focusSourceCounts);
                     const deviationRecords = recentPerformance.filter(record => record.deviation !== null && record.cohortSize >= 5);
                     const deviationWeight = deviationRecords.reduce((sum, record) => sum + record.examWeight, 0);
                     const deviation = deviationWeight > 0
@@ -3544,10 +3858,13 @@
 
             const actionPlan = topPriorities.map(priority => {
                 const sourcesText = priority.focusDominantSources.length > 0
-                    ? priority.focusDominantSources.map(source => `${source.displaySource}(${source.count}回)`).join(' / ')
+                    ? priority.focusDominantSources.map(source => `${source.displaySource}(${source.count}件)`).join(' / ')
                     : (priority.dominantSources.length > 0
-                        ? priority.dominantSources.map(source => `${source.displaySource}(${source.count}回)`).join(' / ')
+                        ? priority.dominantSources.map(source => `${source.displaySource}(${source.count}件)`).join(' / ')
                         : '関連出典データなし');
+                const focusAreas = priority.focusDominantSources.length > 0
+                    ? priority.focusDominantSources
+                    : priority.dominantSources;
                 const latestGap = Math.max(0, Math.round((priority.avgScoreRate - priority.priorityScoreRate) * 10) / 10);
                 const isHighCorrelSubject = (priority.subjectCorrel ?? 0) >= 0.4;
                 const stabilityText = priority.recentStdDev !== null
@@ -3580,6 +3897,7 @@
                         ? `過去平均より ${latestGap}ポイント低く、${highRateLabel}${midBandLabel}${isHighCorrelSubject ? ' 総合点との連動が強い科目です。' : ''} ${stabilityText}`
                         : `平均帯にはいますが、${highRateLabel}${midBandLabel}${isHighCorrelSubject ? ' 総合点との連動が強い科目です。' : ''} ${stabilityText}`,
                     sourceText: sourcesText,
+                    areaBreakdown: focusAreas,
                     deviation: priority.deviation,
                     absoluteRisk: priority.absoluteRisk,
                     relativeRisk: priority.relativeRisk,
@@ -3605,7 +3923,7 @@
                     ? priority.focusDominantSources
                     : priority.dominantSources;
                 const sourcesText = sources.length > 0
-                    ? sources.map(source => `${source.displaySource}(${source.count}回)`).join(' / ')
+                    ? sources.map(source => `${source.displaySource}(${source.count}件)`).join(' / ')
                     : '関連出典データなし';
 
                 subjectProfiles[priority.subjectName] = {
@@ -3620,7 +3938,8 @@
                     highCorrectRateMissRate: priority.recentHighCorrectRateMissRate,
                     midCorrectRateMisses: priority.recentMidCorrectRateMisses,
                     sourceText: sourcesText,
-                    sources
+                    sources,
+                    areaBreakdown: sources
                 };
             });
 
@@ -3776,9 +4095,36 @@
                                                 優先理由: {plan.lowerTierRiskLabel}
                                             </div>
                                         )}
-                                        <div style={{ marginTop: '10px', fontSize: '12px', lineHeight: 1.6, opacity: 0.88 }}>
-                                            集中領域: {plan.sourceText}
-                                        </div>
+                                        {plan.areaBreakdown?.length > 0 && (
+                                            <div style={{ marginTop: '10px', fontSize: '12px', lineHeight: 1.6, opacity: 0.88 }}>
+                                                <div style={{ marginBottom: '4px' }}>集中領域（大項目）</div>
+                                                {plan.areaBreakdown.map(area => (
+                                                    <div key={`${plan.subjectName}-${area.source}`} style={{ padding: '2px 0' }}>
+                                                        {area.middleItems.length > 0 ? (
+                                                            <details>
+                                                                <summary style={{ cursor: 'pointer' }}>
+                                                                    {area.displaySource}（{area.count}件）
+                                                                </summary>
+                                                                <ul style={{ margin: '3px 0 3px 18px', paddingLeft: '12px', opacity: 0.88 }}>
+                                                                    {area.middleItems.map(item => (
+                                                                        <li key={`${area.source}-${item.middleName}`}>
+                                                                            {item.middleName}（{item.count}件）
+                                                                        </li>
+                                                                    ))}
+                                                                </ul>
+                                                            </details>
+                                                        ) : (
+                                                            <span>{area.displaySource}（{area.count}件）</span>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {(!plan.areaBreakdown || plan.areaBreakdown.length === 0) && (
+                                            <div style={{ marginTop: '10px', fontSize: '12px', lineHeight: 1.6, opacity: 0.88 }}>
+                                                集中領域: {plan.sourceText}
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -3912,28 +4258,38 @@
                         Number.isFinite(Number(question.correctRate)) &&
                         Number(question.correctRate) >= 50
                     );
-                const matchingSources = Array.from(new Set(
+                const matchingMajors = Array.from(new Set(
                     subjectQuestions
-                        .map(question => question.displaySource)
-                        .filter(source => source && normalized.includes(normalizeText(source)))
+                        .map(question => question.majorName || question.displaySource)
+                        .filter(majorName => majorName && normalized.includes(normalizeText(majorName)))
                 ));
-                const focusedQuestions = matchingSources.length > 0
-                    ? subjectQuestions.filter(question => matchingSources.includes(question.displaySource))
+                const focusedQuestions = matchingMajors.length > 0
+                    ? subjectQuestions.filter(question => matchingMajors.includes(question.majorName || question.displaySource))
                     : subjectQuestions;
 
                 if (focusedQuestions.length === 0) {
                     return `${selectedSubject}は、選択中の試験までの受験分に確認できる誤答がありません。`;
                 }
 
-                const countsBySource = new Map();
+                const countsByMajor = new Map();
                 focusedQuestions.forEach(question => {
-                    const source = question.displaySource || '領域未設定';
-                    countsBySource.set(source, (countsBySource.get(source) || 0) + 1);
+                    const majorName = question.majorName || question.displaySource || '領域未設定';
+                    if (!countsByMajor.has(majorName)) countsByMajor.set(majorName, { count: 0, middleItems: new Map() });
+                    const area = countsByMajor.get(majorName);
+                    area.count += 1;
+                    if (question.middleName) {
+                        area.middleItems.set(question.middleName, (area.middleItems.get(question.middleName) || 0) + 1);
+                    }
                 });
-                const sourceSummary = Array.from(countsBySource.entries())
-                    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-                    .map(([source, count]) => `${source}（${count}問）`)
-                    .join('、');
+                const sourceSummary = Array.from(countsByMajor.entries())
+                    .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+                    .map(([majorName, area]) => [
+                        `${majorName}（${area.count}問）`,
+                        ...Array.from(area.middleItems.entries())
+                            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+                            .map(([middleName, count]) => `  - ${middleName}（${count}問）`)
+                    ].join('\n'))
+                    .join('\n');
                 const examGroups = new Map();
                 focusedQuestions.forEach(question => {
                     const examName = question.examName || '試験名未設定';
@@ -3944,20 +4300,20 @@
                 for (const [examName, questions] of examGroups) {
                     lines.push(`【${examName}】`);
                     questions.forEach(question => {
-                        const sourcePart = hideCorrectAnswer ? '' : ` / 集中領域:${question.displaySource || '領域未設定'}`;
+                        const sourcePart = hideCorrectAnswer ? '' : ` / 出典:${question.displaySource || '領域未設定'}`;
                         const ratePart = hideCorrectAnswer || !Number.isFinite(Number(question.correctRate))
                             ? ''
                             : ` / 正答率:${question.correctRate}%`;
                         lines.push(`- ${question.subjectName} ${question.questionNumber}${sourcePart}${ratePart}`);
                     });
                 }
-                const heading = matchingSources.length > 0
-                    ? `「${matchingSources.join('、')}」の問題`
+                const heading = matchingMajors.length > 0
+                    ? `「${matchingMajors.join('、')}」の問題`
                     : `${selectedSubject}の弱点問題`;
                 const focusSummary = hideCorrectAnswer
                     ? 'この試験では集中領域の詳細は表示されません。'
-                    : sourceSummary;
-                return `${heading}を、選択中の試験までの受験分から一覧にしました（${focusedQuestions.length}問）。\n\n【集中領域】\n${focusSummary}\n\n【出題試験と問題】\n${lines.join('\n')}`;
+                    : `【大項目】\n${sourceSummary}`;
+                return `${heading}を、選択中の試験までの受験分から一覧にしました（${focusedQuestions.length}問）。\n\n${focusSummary}\n\n【出題試験と問題】\n${lines.join('\n')}`;
             }
 
             if (normalized.includes('何') && normalized.includes('勉強')) {
@@ -4401,7 +4757,7 @@
                     )
                     : [];
                 const focusSources = Array.from(new Set(
-                    focusQuestions.map(question => question.displaySource).filter(Boolean)
+                    focusQuestions.map(question => question.majorName || question.displaySource).filter(Boolean)
                 ));
                 const selectedFocusSource = focusDrill?.sources.find(source =>
                     normalizeText(source) === normalizeText(text) ||
@@ -4428,13 +4784,13 @@
                         } else {
                             const sourceCounts = new Map();
                             focusQuestions.forEach(question => {
-                                const source = question.displaySource;
+                                const source = question.majorName || question.displaySource;
                                 sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
                             });
                             const sourceLines = Array.from(sourceCounts.entries())
                                 .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
                                 .map(([source, count]) => `- ${source}（${count}問）`);
-                            reply = `${focusSubject}の集中領域は次のとおりです（正答率50%以上の誤答）。\n${sourceLines.join('\n')}\n\nどの領域をさらに深掘りしますか？領域名を入力してください。`;
+                            reply = `${focusSubject}の集中領域（大項目）は次のとおりです（正答率50%以上の誤答）。\n${sourceLines.join('\n')}\n\nどの大項目をさらに深掘りしますか？大項目名を入力してください。`;
                         }
                     } else if (focusDrill) {
                         if (!selectedFocusSource) {
@@ -4443,7 +4799,7 @@
                             const sourceQuestions = (guidance?.missedQuestions || [])
                                 .filter(question =>
                                     question.subjectName === focusDrill.subject &&
-                                    question.displaySource === selectedFocusSource &&
+                                    (question.majorName === selectedFocusSource || question.displaySource === selectedFocusSource) &&
                                     Number.isFinite(Number(question.correctRate)) &&
                                     Number(question.correctRate) >= 50
                                 );
@@ -4460,7 +4816,8 @@
                                     const rateText = Number.isFinite(Number(question.correctRate))
                                         ? ` / 正答率:${question.correctRate}%`
                                         : '';
-                                    lines.push(`- ${question.subjectName} ${question.questionNumber}${rateText}`);
+                                    const middleText = question.middleName ? ` / 中項目:${question.middleName}` : '';
+                                    lines.push(`- ${question.subjectName} ${question.questionNumber}${middleText}${rateText}`);
                                 });
                             }
                             reply = sourceQuestions.length > 0
@@ -4609,16 +4966,60 @@
         // 苦手領域コンポーネント
         function WeakAreas({ weakAreas, sourceMapping, recentExamCount, initialExpanded = false }) {
             const [isExpanded, setIsExpanded] = React.useState(initialExpanded);
+            const [expandedMajors, setExpandedMajors] = React.useState({});
             const subjectOrder = ['必修', '解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハビリ医学', '一般臨床', '外科学', '整形外科', '柔整理論'];
+            const hasMiddleItemMapping = Object.values(sourceMapping || {}).some(mapping =>
+                Object.keys(mapping || {}).some(source => source.startsWith('MIDDLE_'))
+            );
             
-            // 科目ごとに出典を間違い回数でソート
             const sortedWeakAreas = {};
             Object.keys(weakAreas).forEach(subject => {
-                const sources = Object.entries(weakAreas[subject])
-                    .filter(([, stats]) => stats.incorrectCount > 0)
-                    .sort((a, b) => b[1].incorrectCount - a[1].incorrectCount); // 間違い回数の降順
-                if (sources.length > 0) {
-                    sortedWeakAreas[subject] = sources;
+                const majors = new Map();
+                Object.values(weakAreas[subject]).forEach(stats => {
+                    const majorName = stats.majorName || stats.displaySource;
+                    if (!majors.has(majorName)) {
+                        majors.set(majorName, {
+                            majorName,
+                            incorrectCount: 0,
+                            questionCount: 0,
+                            recentIncorrectCount: 0,
+                            recentQuestionCount: 0,
+                            middleItems: new Map()
+                        });
+                    }
+                    const major = majors.get(majorName);
+                    major.incorrectCount += stats.incorrectCount;
+                    major.questionCount += stats.questionCount;
+                    major.recentIncorrectCount += stats.recentIncorrectCount;
+                    major.recentQuestionCount += stats.recentQuestionCount;
+                    if (stats.middleName) {
+                        if (!major.middleItems.has(stats.middleName)) {
+                            major.middleItems.set(stats.middleName, {
+                                middleName: stats.middleName,
+                                incorrectCount: 0,
+                                questionCount: 0,
+                                recentIncorrectCount: 0,
+                                recentQuestionCount: 0
+                            });
+                        }
+                        const middleItem = major.middleItems.get(stats.middleName);
+                        middleItem.incorrectCount += stats.incorrectCount;
+                        middleItem.questionCount += stats.questionCount;
+                        middleItem.recentIncorrectCount += stats.recentIncorrectCount;
+                        middleItem.recentQuestionCount += stats.recentQuestionCount;
+                    }
+                });
+                const rows = [...majors.values()]
+                    .filter(area => area.incorrectCount > 0)
+                    .map(area => ({
+                        ...area,
+                        middleItems: [...area.middleItems.values()]
+                            .filter(item => item.incorrectCount > 0)
+                            .sort((a, b) => b.incorrectCount - a.incorrectCount)
+                    }))
+                    .sort((a, b) => b.incorrectCount - a.incorrectCount);
+                if (rows.length > 0) {
+                    sortedWeakAreas[subject] = rows;
                 }
             });
             const sortedSubjects = [
@@ -4634,7 +5035,9 @@
                         onClick={() => setIsExpanded(!isExpanded)}
                         style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', marginBottom: isExpanded ? '15px' : '0' }}
                     >
-                        <h3 style={{ margin: 0, color: hasWeakAreas ? '#e65100' : '#2e7d32', flex: 1 }}>📚 苦手領域分析（全試験累積 / 直近{recentExamCount}回）</h3>
+                        <h3 style={{ margin: 0, color: hasWeakAreas ? '#e65100' : '#2e7d32', flex: 1 }}>
+                            📚 {hasMiddleItemMapping ? '苦手大項目分析' : '苦手領域分析'}（全試験累積 / 直近{recentExamCount}回）
+                        </h3>
                         <span style={{ fontSize: '20px', color: hasWeakAreas ? '#e65100' : '#2e7d32' }}>{isExpanded ? '▼' : '▶'}</span>
                     </div>
                     
@@ -4649,7 +5052,7 @@
                                     <table style={{ width: '100%', minWidth: '620px', borderCollapse: 'collapse' }}>
                                         <thead>
                                             <tr style={{ backgroundColor: '#ffe0b2' }}>
-                                                <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ffb74d' }}>出典</th>
+                                                <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ffb74d' }}>{hasMiddleItemMapping ? '大項目（クリックで中項目）' : '出題領域'}</th>
                                                 <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ffb74d' }}>全累積 間違い回数</th>
                                                 <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ffb74d', width: '90px' }}>全累積 誤答率</th>
                                                 <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ffb74d' }}>直近{recentExamCount}回 間違い回数</th>
@@ -4657,14 +5060,14 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {sortedWeakAreas[subject].map(([source, stats]) => {
-                                                const displaySource = convertSourceToName(source, subject, sourceMapping);
-                                                return (
-                                                    <tr key={source}>
-                                                        <td style={{ padding: '8px', border: '1px solid #ffb74d' }}>{displaySource}</td>
-                                                        <td style={{ 
-                                                            padding: '8px', 
-                                                            border: '1px solid #ffb74d', 
+                                            {sortedWeakAreas[subject].map(area => {
+                                                const areaKey = `${subject}::${area.majorName}`;
+                                                const isMajorExpanded = !!expandedMajors[areaKey];
+                                                const renderStats = stats => (
+                                                    <>
+                                                        <td style={{
+                                                            padding: '8px',
+                                                            border: '1px solid #ffb74d',
                                                             textAlign: 'center',
                                                             fontWeight: 'bold',
                                                             color: stats.incorrectCount >= 3 ? '#c62828' : stats.incorrectCount >= 2 ? '#f57c00' : '#555'
@@ -4672,7 +5075,7 @@
                                                             {stats.incorrectCount}回/{stats.questionCount}問
                                                         </td>
                                                         <td style={{ padding: '8px', border: '1px solid #ffb74d', textAlign: 'center' }}>
-                                                            {Math.round((stats.incorrectCount / stats.questionCount) * 100)}%
+                                                            {stats.questionCount > 0 ? `${Math.round((stats.incorrectCount / stats.questionCount) * 100)}%` : '—'}
                                                         </td>
                                                         <td style={{ padding: '8px', border: '1px solid #ffb74d', textAlign: 'center', fontWeight: 'bold' }}>
                                                             {stats.recentIncorrectCount}回/{stats.recentQuestionCount}問
@@ -4682,7 +5085,34 @@
                                                                 ? `${Math.round((stats.recentIncorrectCount / stats.recentQuestionCount) * 100)}%`
                                                                 : '—'}
                                                         </td>
-                                                    </tr>
+                                                    </>
+                                                );
+                                                return (
+                                                    <React.Fragment key={areaKey}>
+                                                        <tr>
+                                                            <td style={{ padding: '8px', border: '1px solid #ffb74b' }}>
+                                                                {area.middleItems.length > 0 ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        aria-expanded={isMajorExpanded}
+                                                                        onClick={() => setExpandedMajors(current => ({ ...current, [areaKey]: !current[areaKey] }))}
+                                                                        style={{ border: 0, padding: 0, background: 'none', color: '#7c2d12', font: 'inherit', fontWeight: '700', cursor: 'pointer', textAlign: 'left' }}
+                                                                    >
+                                                                        {isMajorExpanded ? '▼' : '▶'} {area.majorName}
+                                                                    </button>
+                                                                ) : area.majorName}
+                                                            </td>
+                                                            {renderStats(area)}
+                                                        </tr>
+                                                        {isMajorExpanded && area.middleItems.map(middleItem => (
+                                                            <tr key={`${areaKey}::${middleItem.middleName}`}>
+                                                                <td style={{ padding: '8px 8px 8px 28px', border: '1px solid #ffb74d', color: '#7c2d12' }}>
+                                                                    └ {middleItem.middleName}
+                                                                </td>
+                                                                {renderStats(middleItem)}
+                                                            </tr>
+                                                        ))}
+                                                    </React.Fragment>
                                                 );
                                             })}
                                         </tbody>
@@ -4691,7 +5121,9 @@
                                 </div>
                             ))}
                             <p style={{ marginTop: '10px', fontSize: '12px', color: '#666', fontStyle: 'italic' }}>
-                                ※ 正答データが利用できる問題のみを集計しています。全試験累積と直近{recentExamCount}回分を表示しています。
+                                ※ 正答データが利用できる問題のみを集計しています。{hasMiddleItemMapping
+                                    ? '大項目を開くと中項目別の内訳を確認できます。'
+                                    : '中項目マッピングがないため従来の出題領域単位で集計しています。'}全試験累積と直近{recentExamCount}回分を表示しています。
                             </p>
                         </div> : <p style={{ margin: 0, color: '#555' }}>間違えた問題はありません！</p>
                     )}
@@ -4716,26 +5148,38 @@
         function HighRateWrongQuestions({ analysis, hideCorrectAnswer = false, title = '正答率50%以上で誤答した問題', compact = false }) {
             const [isExpanded, setIsExpanded] = React.useState(false);
             const [selectedSubject, setSelectedSubject] = React.useState(analysis?.subjectTop5?.[0]?.subjectName || '');
+            const [selectedMajor, setSelectedMajor] = React.useState('');
             const [showQuestions, setShowQuestions] = React.useState(false);
             const questions = (analysis?.questions || []).filter(question => question.subjectName === selectedSubject);
             const subjectNamesForChart = Object.keys((analysis?.questions || []).reduce((result, question) => {
                 result[question.subjectName] = true;
                 return result;
             }, {}));
-            const selectedSubjectQuestions = questions.reduce((result, question) => {
-                const source = question.displaySource || '領域未設定';
-                result[source] = (result[source] || 0) + 1;
+            const selectedSubjectAreas = questions.reduce((result, question) => {
+                const majorName = question.majorName || question.displaySource || '領域未設定';
+                if (!Object.prototype.hasOwnProperty.call(result, majorName)) {
+                    result[majorName] = { majorName, count: 0, middleItems: Object.create(null) };
+                }
+                const area = result[majorName];
+                area.count += 1;
+                if (question.middleName) {
+                    area.middleItems[question.middleName] = (area.middleItems[question.middleName] || 0) + 1;
+                }
                 return result;
-            }, {});
-            const chartItems = Object.entries(selectedSubjectQuestions)
-                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-            const maxCount = Math.max(...chartItems.map(([, count]) => count), 1);
+            }, Object.create(null));
+            const chartItems = Object.values(selectedSubjectAreas)
+                .sort((a, b) => b.count - a.count || a.majorName.localeCompare(b.majorName));
+            const selectedMajorArea = chartItems.find(area => area.majorName === selectedMajor);
+            const maxCount = Math.max(...chartItems.map(area => area.count), 1);
 
             React.useEffect(() => {
                 if (!subjectNamesForChart.includes(selectedSubject)) {
                     setSelectedSubject(subjectNamesForChart[0] || '');
                 }
-            }, [analysis, selectedSubject, subjectNamesForChart.join('|')]);
+                if (!chartItems.some(area => area.majorName === selectedMajor)) {
+                    setSelectedMajor(chartItems[0]?.majorName || '');
+                }
+            }, [analysis, selectedSubject, selectedMajor, subjectNamesForChart.join('|'), chartItems.map(area => area.majorName).join('|')]);
 
             return (
                 <div style={{ marginTop: '12px', padding: compact ? '12px' : '15px', backgroundColor: '#f8fbff', borderRadius: '6px', border: '1px solid #bbdefb' }}>
@@ -4769,16 +5213,26 @@
                                     </select>
                                 </label>
                                 <div style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', minHeight: compact ? '170px' : '220px', padding: '15px 10px 0', overflowX: 'auto', background: 'white', border: '1px solid #e3f2fd', borderRadius: '4px' }}>
-                                    {chartItems.map(([source, count]) => (
-                                        <div key={source} title={`${source}: ${count}問`} style={{ minWidth: compact ? '54px' : '68px', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                                            <strong style={{ color: '#1565c0', fontSize: '12px', marginBottom: '4px' }}>{count}</strong>
-                                            <div style={{ width: compact ? '28px' : '38px', height: `${Math.max(10, (count / maxCount) * 75)}%`, minHeight: '12px', background: 'linear-gradient(180deg, #42a5f5, #1565c0)', borderRadius: '4px 4px 0 0' }} />
-                                            <div style={{ marginTop: '7px', fontSize: '11px', color: '#334155', writingMode: 'vertical-rl', textOrientation: 'mixed', height: compact ? '62px' : '78px', overflow: 'hidden' }}>{source}</div>
-                                        </div>
+                                    {chartItems.map(area => (
+                                        <button key={area.majorName} type="button" aria-expanded={selectedMajor === area.majorName} onClick={() => setSelectedMajor(area.majorName)} title={`${area.majorName}: ${area.count}問`} style={{ minWidth: compact ? '54px' : '68px', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', padding: 0, border: 0, background: selectedMajor === area.majorName ? '#eff6ff' : 'transparent', cursor: 'pointer' }}>
+                                            <strong style={{ color: '#1565c0', fontSize: '12px', marginBottom: '4px' }}>{area.count}</strong>
+                                            <div style={{ width: compact ? '28px' : '38px', height: `${Math.max(10, (area.count / maxCount) * 75)}%`, minHeight: '12px', background: selectedMajor === area.majorName ? 'linear-gradient(180deg, #64b5f6, #0d47a1)' : 'linear-gradient(180deg, #42a5f5, #1565c0)', borderRadius: '4px 4px 0 0' }} />
+                                            <div style={{ marginTop: '7px', fontSize: '11px', color: '#334155', writingMode: 'vertical-rl', textOrientation: 'mixed', height: compact ? '62px' : '78px', overflow: 'hidden' }}>{area.majorName}</div>
+                                        </button>
                                     ))}
                                 </div>
+                                {selectedMajorArea?.middleItems && Object.keys(selectedMajorArea.middleItems).length > 0 && (
+                                    <div style={{ marginTop: '8px', padding: '8px 10px', background: 'white', border: '1px solid #e3f2fd', borderRadius: '4px', fontSize: '12px' }}>
+                                        <strong>{selectedMajorArea.majorName} の中項目内訳</strong>
+                                        <ul style={{ margin: '4px 0 0 0', paddingLeft: '20px', display: 'flex', flexWrap: 'wrap', gap: '3px 22px' }}>
+                                            {Object.entries(selectedMajorArea.middleItems)
+                                                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+                                                .map(([middleName, count]) => <li key={middleName}>{middleName}（{count}問）</li>)}
+                                        </ul>
+                                    </div>
+                                )}
                                 <div style={{ marginTop: '8px', fontSize: '12px', color: '#64748b' }}>
-                                    {selectedSubject}：正答率50%以上で本人が誤答した問題を領域別に集計（合計 {questions.length}問）
+                                    {selectedSubject}：正答率50%以上で本人が誤答した問題を大項目別に集計（合計 {questions.length}問）
                                 </div>
                                 <button type="button" onClick={() => setShowQuestions(!showQuestions)} style={{ marginTop: '10px', padding: '6px 10px', border: '1px solid #90caf9', borderRadius: '4px', background: 'white', color: '#1565c0', cursor: 'pointer', fontSize: '12px' }}>
                                     {showQuestions ? '該当問題詳細を閉じる' : '該当問題詳細を表示'}
@@ -5178,7 +5632,7 @@
             // 表示対象の学生について苦手領域を計算（全試験累積と直近3回）
             const weakAreaStudentId = user.isTeacher ? selectedStudentId : user.studentId;
             const weakAreaData = weakAreaStudentId && allExams && allExams.length > 0
-                ? calculateWeakAreas(allExams, weakAreaStudentId)
+                ? calculateWeakAreas(allExams, weakAreaStudentId, sourceMapping)
                 : null;
             const highRateWrongAnalysis = allExams && allExams.length > 0
                 ? calculateHighRateWrongQuestions(allExams, user.isTeacher ? selectedStudentId : user.studentId, sourceMapping)
@@ -5623,7 +6077,7 @@
                                                         <tbody>
                                                             {questions.map((q, index) => {
                                                                 const isCorrect = q.userAnswer === q.correctAnswer;
-                                                                const displaySource = convertSourceToName(q.source, subjectName, sourceMapping);
+                                                                const displaySource = resolveAnalysisAreaName(q, subjectName, sourceMapping);
                                                                 return (
                                                                     <tr key={index} style={{ background: index % 2 === 0 ? 'white' : '#f9f9f9' }}>
                                                                         <td style={{ padding: '8px', textAlign: 'center' }}>{q.questionNumber}</td>
@@ -7200,17 +7654,40 @@
                     if (loggedInUser?.role !== 'admin') {
                         throw new Error('出典マッピングのアップロードは管理者のみ実行できます');
                     }
-                    // 既存のマッピングを削除
-                    const { error: deleteError } = await supabase
-                        .from('source_mapping')
-                        .delete()
-                        .neq('source_number', ''); // 全件削除
+                    const hasMiddleItemMappings = Object.values(mapping || {}).some(sources =>
+                        Object.keys(sources || {}).some(source => source.startsWith('MIDDLE_'))
+                    );
+                    const mappingToSave = {};
+                    if (hasMiddleItemMappings) {
+                        Object.entries(sourceMapping || {}).forEach(([subject, sources]) => {
+                            mappingToSave[subject] = { ...sources };
+                        });
+                    }
+                    Object.entries(mapping || {}).forEach(([subject, sources]) => {
+                        mappingToSave[subject] = { ...(mappingToSave[subject] || {}), ...sources };
+                    });
 
-                    if (deleteError) throw deleteError;
+                    if (hasMiddleItemMappings) {
+                        const { data: existingMiddleMappings, error: selectError } = await supabase
+                            .from('source_mapping')
+                            .select('subject_name, source_number, item_name')
+                            .is('school_id', null)
+                            .like('source_number', 'MIDDLE_%');
+                        if (selectError) throw selectError;
 
-                    // 新しいマッピングを挿入
+                        const records = buildMiddleItemMappingInsertRecords(mapping, existingMiddleMappings || []);
+                        if (records.length > 0) {
+                            const { error: insertError } = await supabase
+                                .from('source_mapping')
+                                .insert(records);
+                            if (insertError) throw insertError;
+                        }
+                        setSourceMapping(mappingToSave);
+                        return { addedCount: records.length };
+                    }
+
                     const records = [];
-                    Object.entries(mapping).forEach(([subject, sources]) => {
+                    Object.entries(mappingToSave).forEach(([subject, sources]) => {
                         Object.entries(sources).forEach(([sourceNum, itemName]) => {
                             records.push({
                                 subject_name: subject === '全科目共通' ? null : subject,
@@ -7220,16 +7697,32 @@
                         });
                     });
 
+                    if (records.length === 0) {
+                        throw new Error('出典マッピングCSVに登録するデータがありません。既存マッピングは変更していません。');
+                    }
+                    if (!window.confirm('通常の出典マッピングCSVを登録すると、既存の出典マッピングを全て置き換えます。続行しますか？')) {
+                        throw new Error('既存マッピングの置き換えをキャンセルしました。試験登録も中止しました。');
+                    }
+
+                    // 既存のマッピングを削除
+                    const { error: deleteError } = await supabase
+                        .from('source_mapping')
+                        .delete()
+                        .neq('source_number', ''); // 全件削除
+
+                    if (deleteError) throw deleteError;
+
                     const { error: insertError } = await supabase
                         .from('source_mapping')
                         .insert(records);
 
                     if (insertError) throw insertError;
 
-                    setSourceMapping(mapping);
+                    setSourceMapping(mappingToSave);
+                    return { addedCount: records.length };
                 } catch (err) {
-                    alert('出典マッピングの保存に失敗しました: ' + err.message);
                     console.error('Source mapping update error:', err);
+                    throw new Error(`出典マッピングの保存に失敗しました: ${err?.message || '不明なエラー'}`);
                 }
             };
 
