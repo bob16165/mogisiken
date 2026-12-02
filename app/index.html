@@ -7471,6 +7471,7 @@
             const [sourceMapping, setSourceMapping] = useState(null);
             const [isLoading, setIsLoading] = useState(false);
             const [selectedExamIndex, setSelectedExamIndex] = useState(0);
+            const [pendingExamSelectionId, setPendingExamSelectionId] = useState(null);
             const [selectedGrade, setSelectedGrade] = useState('');
             const [studentAcademicInfo, setStudentAcademicInfo] = useState(null);
             const [nationalExamSchedule, setNationalExamSchedule] = useState(null);
@@ -7877,18 +7878,12 @@
                     createdExamId = examRecord.id;
 
                     // ローカルステートを更新
-                    let updatedExams;
-                    if (existingExamIndex !== -1) {
-                        // 上書きの場合：既存位置に新データを配置
-                        updatedExams = [...allExams];
-                        updatedExams[existingExamIndex] = { ...examData, id: examRecord.id };
-                    } else {
-                        // 新規追加の場合：末尾に追加
-                        updatedExams = [...allExams, { ...examData, id: examRecord.id }];
-                    }
-                    
+                    const updatedExams = allExams.filter((_, index) => index !== existingExamIndex);
+                    updatedExams.push({ ...examData, id: examRecord.id });
                     setAllExams(updatedExams);
-                    setSelectedExamIndex(0);
+                    setPendingExamSelectionId(examRecord.id);
+                    setIsLoading(true);
+                    setDataRefreshToken(token => token + 1);
                     setShowUpload(false);
                     alert(`「${examData.examName}」のデータを${existingExamIndex !== -1 ? '上書き' : '読み込み'}ました！（${examData.students.length}名）`);
                 } catch (err) {
@@ -8170,6 +8165,18 @@
                     setSelectedExamIndex(0);
                 }
             }, [loggedInUser, allExams, publishedExams, teacherGradeExams, studentGradeExams, selectedExamIndex]);
+
+            useEffect(() => {
+                if (!pendingExamSelectionId || isLoading) return;
+                const visibleExams = loggedInUser?.isTeacher
+                    ? teacherGradeExams
+                    : loggedInUser?.role === 'student' ? studentGradeExams : publishedExams;
+                const examIndex = visibleExams.findIndex(exam => exam.id === pendingExamSelectionId);
+                if (examIndex >= 0) {
+                    setSelectedExamIndex(examIndex);
+                    setPendingExamSelectionId(null);
+                }
+            }, [pendingExamSelectionId, isLoading, loggedInUser, teacherGradeExams, studentGradeExams, publishedExams]);
 
             if (isLoading) {
                 return (
