@@ -7,6 +7,7 @@
     <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone@7.26.9/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@e965/xlsx@0.20.3/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -755,10 +756,39 @@
             return records;
         }
 
+        function parseSetPairedMappingCsv(csvText) {
+            const lines = String(csvText ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
+            const headers = parseCsvLine(lines[0] || '');
+            if (headers.length !== 4 || headers[0] !== '科目名' || headers[1] !== 'SET番号' || headers[2] !== '大項目' || headers[3] !== '中項目') {
+                throw new Error('SET番号対応CSV（科目名,SET番号,大項目,中項目）を選択してください。');
+            }
+            if (lines.length < 2) throw new Error('登録対象のデータ行がありません。');
+
+            const mapping = {};
+            const seenSets = new Set();
+            lines.slice(1).forEach((line, index) => {
+                const values = parseCsvLine(line).map(value => value.trim());
+                if (values.length !== 4 || values.some(value => !value)) {
+                    throw new Error(`${index + 2}行目の科目名・SET番号・大項目・中項目を確認してください。`);
+                }
+                const [subjectName, setNumber, majorName, middleName] = values;
+                const setKey = JSON.stringify([subjectName, setNumber]);
+                if (seenSets.has(setKey)) throw new Error(`${index + 2}行目の科目名とSET番号が重複しています。`);
+                seenSets.add(setKey);
+                if (!mapping[subjectName]) mapping[subjectName] = {};
+                mapping[subjectName][`MIDDLE_SET_${setNumber}`] = middleName;
+                mapping[subjectName][`MIDDLE_MAJOR_SET_${setNumber}`] = majorName;
+            });
+            return { mapping, rowCount: seenSets.size * 2 };
+        }
+
         function parseMiddleItemMappingCsv(csvText) {
             const lines = String(csvText ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
             if (lines.length < 2) throw new Error('登録対象のデータ行がありません。');
             const headers = parseCsvLine(lines[0]);
+            if (headers.length === 4 && headers[0] === '科目名' && headers[1] === 'SET番号' && headers[2] === '大項目' && headers[3] === '中項目') {
+                return parseSetPairedMappingCsv(csvText);
+            }
             if (headers.length !== 3 || headers[0] !== '科目名' || headers[1] !== '番号' || headers[2] !== '項目名') {
                 throw new Error('中項目分析用CSV（科目名,番号,項目名）を選択してください。');
             }
@@ -778,6 +808,29 @@
             });
             if (seenKeys.size === 0) throw new Error('登録対象の中項目マッピングがありません。');
             return { mapping, rowCount: seenKeys.size };
+        }
+
+        async function readMappingFileAsCsv(file) {
+            if (/\.csv$/i.test(file.name)) return readFileAsText(file);
+            if (!/\.xlsx$/i.test(file.name)) {
+                throw new Error('CSVまたはExcel（.xlsx）ファイルを選択してください。');
+            }
+            if (!window.XLSX) throw new Error('Excel読込ライブラリを読み込めませんでした。');
+
+            const workbook = window.XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, cellNF: true });
+            const sheetName = workbook.SheetNames[0];
+            if (!sheetName) throw new Error('Excelにワークシートがありません。');
+            const sheet = workbook.Sheets[sheetName];
+            const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+            if (String(rows[0]?.[1] ?? '').trim() === 'SET番号') {
+                rows.slice(1).forEach((_, index) => {
+                    const cell = sheet[window.XLSX.utils.encode_cell({ r: index + 1, c: 1 })];
+                    if (cell && (cell.t === 'd' || window.XLSX.SSF.is_date(cell.z || ''))) {
+                        throw new Error(`${index + 2}行目のSET番号がExcelで日付に変換されています。SET番号列を「文字列」形式にして入力し直してください。`);
+                    }
+                });
+            }
+            return window.XLSX.utils.sheet_to_csv(sheet);
         }
 
         // 解答を文字列に変換（配列の場合はカンマ区切り）
@@ -1401,7 +1454,7 @@
                     return;
                 }
                 try {
-                    const parsed = parseMiddleItemMappingCsv(await middleMappingFile.text());
+                    const parsed = parseMiddleItemMappingCsv(await readMappingFileAsCsv(middleMappingFile));
                     setPendingMiddleMapping(parsed);
                     setMiddleMappingStatus({
                         kind: 'success',
@@ -1711,14 +1764,18 @@
                     
                     // 出典マッピングデータの読み込み（科目名,番号,項目名 または 番号,項目名）
                     if (isAdmin && sourceMappingFile) {
-                        const mappingText = await readFileAsText(sourceMappingFile);
+                        const mappingText = await readMappingFileAsCsv(sourceMappingFile);
                         const mappingLines = mappingText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
                         const mappingHeaders = parseCsvLine(mappingLines[0]);
                         
                         const newMapping = {};
                         
+                        // SET番号から大項目・中項目を同時に登録する形式
+                        if (mappingHeaders.length === 4 && mappingHeaders[0] === '科目名' && mappingHeaders[1] === 'SET番号' && mappingHeaders[2] === '大項目' && mappingHeaders[3] === '中項目') {
+                            Object.assign(newMapping, parseSetPairedMappingCsv(mappingText).mapping);
+                        }
                         // 3列形式（科目名,番号,項目名）の場合
-                        if (mappingHeaders.length >= 3) {
+                        else if (mappingHeaders.length >= 3) {
                             for (let i = 1; i < mappingLines.length; i++) {
                                 const values = parseCsvLine(mappingLines[i]);
                                 if (values.length >= 3) {
@@ -2065,12 +2122,12 @@
                             {isAdmin && <section style={{ marginBottom: '24px', padding: '16px', background: '#f2f8fd', border: '1px solid #90caf9', borderRadius: '8px' }}>
                                 <h2 style={{ margin: '0 0 8px', color: '#1565c0', fontSize: '17px' }}>中項目マッピングのみ登録</h2>
                                 <p style={{ margin: '0 0 12px', color: '#455a64', fontSize: '13px', lineHeight: 1.6 }}>
-                                    試験データは登録せず、中項目分析用CSVだけを追加します。接続先: <strong>{supabaseTarget}</strong>
+                                試験データは登録せず、中項目分析用CSVまたはExcel（.xlsx）だけを追加します。接続先: <strong>{supabaseTarget}</strong>
                                 </p>
                                 <input
                                     type="file"
-                                    accept=".csv,text/csv"
-                                    aria-label="中項目分析用CSV"
+                                    accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    aria-label="中項目分析用CSVまたはExcel"
                                     onChange={(event) => {
                                         const file = event.currentTarget.files?.[0] || null;
                                         event.currentTarget.value = '';
@@ -2087,7 +2144,7 @@
                                         disabled={!middleMappingFile || isSavingMiddleMapping}
                                         style={{ padding: '8px 12px', border: '1px solid #1565c0', borderRadius: '5px', background: 'white', color: '#1565c0', cursor: middleMappingFile ? 'pointer' : 'not-allowed' }}
                                     >
-                                        CSVを確認
+                                        CSV/Excelを確認
                                     </button>
                                     <button
                                         type="button"
@@ -2229,11 +2286,12 @@
                                     <label style={{ display: 'block', marginBottom: '8px', color: '#555', fontWeight: '500' }}>
                                         出典マッピングファイル（任意）
                                     </label>
-                                    <input type="file" accept=".csv" onChange={(e) => setSourceMappingFile(e.target.files[0])}
+                                    <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setSourceMappingFile(e.target.files[0])}
                                         style={{ width: '100%', padding: '12px', fontSize: '14px', border: '2px solid #e0e0e0', borderRadius: '6px' }} />
                                     <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
                                         形式1: 科目名,番号,項目名（例: 解剖学,1,骨格系）<br/>
-                                        形式2: 番号,項目名（全科目共通）。中項目分析用CSVは追加のみで、同じ対応はスキップし、登録済みの名称と異なる場合は中止します。その他のCSVは既存マッピングを置き換えます。
+                                        形式2: 科目名,SET番号,大項目,中項目（SETごとに1行で両方登録）<br/>
+                                        形式3: 番号,項目名（全科目共通）。CSVまたはExcel（.xlsx）の1枚目を読み込みます。SET番号列が日付になった場合は登録を止めます。中項目分析用マッピングは追加のみで、同じ対応はスキップし、登録済みの名称と異なる場合は中止します。その他のCSVは既存マッピングを置き換えます。
                                     </div>
                                 </div>}
 
