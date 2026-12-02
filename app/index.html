@@ -821,6 +821,20 @@
                 );
         }
 
+        function assertSetMiddleMajorPairs(mapping, incomingMapping) {
+            Object.entries(incomingMapping || {}).forEach(([subject, sources]) => {
+                Object.keys(sources || {}).forEach(sourceNumber => {
+                    if (!sourceNumber.startsWith('MIDDLE_SET_') && !sourceNumber.startsWith('MIDDLE_MAJOR_SET_')) return;
+                    const pairedNumber = sourceNumber.startsWith('MIDDLE_MAJOR_SET_')
+                        ? sourceNumber.replace('MIDDLE_MAJOR_SET_', 'MIDDLE_SET_')
+                        : sourceNumber.replace('MIDDLE_SET_', 'MIDDLE_MAJOR_SET_');
+                    if (!Object.prototype.hasOwnProperty.call(mapping[subject] || {}, pairedNumber)) {
+                        throw new Error(`SETマッピングが大項目・中項目のペアになっていません: ${subject} / ${sourceNumber} に対応する ${pairedNumber} がありません。`);
+                    }
+                });
+            });
+        }
+
         function isValidExamTrendMajorLedger(value) {
             return !!value && typeof value === 'object' && !Array.isArray(value) &&
                 Object.entries(value).length > 0 &&
@@ -860,12 +874,20 @@
             if (!sheetName) throw new Error('Excelにワークシートがありません。');
             const sheet = workbook.Sheets[sheetName];
             const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
-            if (String(rows[0]?.[1] ?? '').trim() === 'SET番号') {
-                rows.slice(1).forEach((_, index) => {
-                    const cell = sheet[window.XLSX.utils.encode_cell({ r: index + 1, c: 1 })];
-                    if (cell && (cell.t === 'd' || window.XLSX.SSF.is_date(cell.z || ''))) {
-                        throw new Error(`${index + 2}行目のSET番号がExcelで日付に変換されています。SET番号列を「文字列」形式にして入力し直してください。`);
-                    }
+            const headers = (rows[0] || []).map(value => String(value ?? '').trim());
+            const isSetMapping = headers[1] === 'SET番号';
+            const isHorizontalSourceData = headers.some(value => value.includes('出題基準前半') || value.includes('出題基準後半'));
+            if (isSetMapping || isHorizontalSourceData) {
+                const checkedColumns = isSetMapping
+                    ? [1]
+                    : headers.flatMap((header, index) => /^Q\d+$/.test(header) ? [index] : []);
+                rows.slice(1).forEach((_, rowIndex) => {
+                    checkedColumns.forEach(columnIndex => {
+                        const cell = sheet[window.XLSX.utils.encode_cell({ r: rowIndex + 1, c: columnIndex })];
+                        if (!cell || (cell.t !== 'd' && !window.XLSX.SSF.is_date(cell.z || ''))) return;
+                        const label = isSetMapping ? 'SET番号' : '出題基準番号';
+                        throw new Error(`${rowIndex + 2}行目の${label}がExcelで日付に変換されています。該当列を「文字列」形式にして入力し直してください。`);
+                    });
                 });
             }
             return window.XLSX.utils.sheet_to_csv(sheet);
@@ -1808,11 +1830,12 @@
                     // 出題基準データ読み込み（横形式）
                     let sourcesMap = {};
                     if (sourcesFile) {
-                        const sourcesText = await readFileAsText(sourcesFile);
+                        const sourcesText = await readMappingFileAsCsv(sourcesFile);
                         const sourcesLines = sourcesText.split('\n').filter(line => line.trim());
-                        if (sourcesLines.length >= 2) {
-                            const headers = sourcesLines[0].split(',');
-                            const values = sourcesLines[1].split(',');
+                        if (sourcesLines.length < 2) throw new Error('出題基準データにヘッダー行とデータ行が必要です。');
+                        {
+                            const headers = parseCsvLine(sourcesLines[0]).map(value => value.trim());
+                            const values = parseCsvLine(sourcesLines[1]).map(value => value.trim());
                             
                             // 前半データ
                             const frontStartIdx = headers.findIndex(h => h.includes('出題基準前半'));
@@ -1839,6 +1862,9 @@
                                     }
                                 }
                             }
+                            if (frontStartIdx < 0 && backStartIdx < 0) {
+                                throw new Error('出題基準データは横形式（出題基準前半,Q1,...,出題基準後半,Q1,...）のCSVまたはExcelを選択してください。大項目・中項目の登録には「出典マッピングファイル」を使用してください。');
+                            }
                         }
                     }
                     
@@ -1846,7 +1872,8 @@
                     if (isAdmin && sourceMappingFile) {
                         const mappingText = await readMappingFileAsCsv(sourceMappingFile);
                         const mappingLines = mappingText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
-                        const mappingHeaders = parseCsvLine(mappingLines[0]);
+                        if (mappingLines.length < 2) throw new Error('出典マッピングにヘッダー行とデータ行が必要です。');
+                        const mappingHeaders = parseCsvLine(mappingLines[0]).map(value => value.trim());
                         
                         const newMapping = {};
                         
@@ -1855,28 +1882,30 @@
                             Object.assign(newMapping, parseSetPairedMappingCsv(mappingText).mapping);
                         }
                         // 3列形式（科目名,番号,項目名）の場合
-                        else if (mappingHeaders.length >= 3) {
+                        else if (mappingHeaders.length === 3 && mappingHeaders[0] === '科目名' && mappingHeaders[1] === '番号' && mappingHeaders[2] === '項目名') {
                             for (let i = 1; i < mappingLines.length; i++) {
                                 const values = parseCsvLine(mappingLines[i]);
-                                if (values.length >= 3) {
-                                    const [subjectName, number, itemName] = values;
-                                    if (!newMapping[subjectName]) {
-                                        newMapping[subjectName] = {};
-                                    }
-                                    newMapping[subjectName][number] = itemName;
+                                if (values.length !== 3 || values.some(value => !value.trim())) {
+                                    throw new Error(`${i + 1}行目の科目名・番号・項目名を確認してください。`);
                                 }
+                                const [subjectName, number, itemName] = values.map(value => value.trim());
+                                if (!newMapping[subjectName]) newMapping[subjectName] = {};
+                                newMapping[subjectName][number] = itemName;
                             }
                         } 
                         // 2列形式（番号,項目名）の場合（全科目共通）
-                        else if (mappingHeaders.length >= 2) {
+                        else if (mappingHeaders.length === 2 && mappingHeaders[0] === '番号' && mappingHeaders[1] === '項目名') {
                             newMapping['全科目共通'] = {};
                             for (let i = 1; i < mappingLines.length; i++) {
                                 const values = parseCsvLine(mappingLines[i]);
-                                if (values.length >= 2) {
-                                    const [number, itemName] = values;
-                                    newMapping['全科目共通'][number] = itemName;
+                                if (values.length !== 2 || values.some(value => !value.trim())) {
+                                    throw new Error(`${i + 1}行目の番号・項目名を確認してください。`);
                                 }
+                                const [number, itemName] = values.map(value => value.trim());
+                                newMapping['全科目共通'][number] = itemName;
                             }
+                        } else {
+                            throw new Error('出典マッピングの形式が違います。SET形式は科目名,SET番号,大項目,中項目の4列、従来形式は科目名,番号,項目名の3列で作成してください。');
                         }
                         
                         // Supabaseに保存
@@ -2374,12 +2403,12 @@
                                 
                                 <div style={{ marginBottom: '20px' }}>
                                     <label style={{ display: 'block', marginBottom: '8px', color: '#555', fontWeight: '500' }}>
-                                        出題基準データ（任意）
+                                        出題基準データ（設問ごとの番号・任意）
                                     </label>
-                                    <input type="file" accept=".csv" onChange={(e) => setSourcesFile(e.target.files[0])}
+                                    <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setSourcesFile(e.target.files[0])}
                                         style={{ width: '100%', padding: '12px', fontSize: '14px', border: '2px solid #e0e0e0', borderRadius: '6px' }} />
                                     <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
-                                        形式: 1行目ヘッダー（出題基準前半,Q1,Q2,...,出題基準後半,Q1,Q2,...）、2行目データ
+                                        CSVまたはExcel（.xlsx）の横形式（1行目: 出題基準前半,Q1,...,出題基準後半,Q1,...、2行目: 各問の番号）。この欄は設問番号を登録します。大項目・中項目の対応は下の「出典マッピングファイル」に登録してください。
                                     </div>
                                 </div>
                                 
@@ -2391,7 +2420,7 @@
                                         style={{ width: '100%', padding: '12px', fontSize: '14px', border: '2px solid #e0e0e0', borderRadius: '6px' }} />
                                     <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
                                         形式1: 科目名,番号,項目名（例: 解剖学,1,骨格系）<br/>
-                                        形式2: 科目名,SET番号,大項目,中項目（SETごとに1行で両方登録）<br/>
+                                        SET形式: 科目名,SET番号,大項目,中項目（Excelはこの4列を1枚目に作成。SETごとに1行で両方登録）<br/>
                                         形式3: 番号,項目名（全科目共通）。CSVまたはExcel（.xlsx）の1枚目を読み込みます。SET番号列が日付になった場合は登録を止めます。中項目分析用マッピングは追加のみで、同じ対応はスキップし、登録済みの名称と異なる場合は中止します。その他のCSVは既存マッピングを置き換えます。
                                     </div>
                                 </div>}
@@ -7946,6 +7975,17 @@
                             .is('school_id', null)
                             .like('source_number', 'MIDDLE_%');
                         if (selectError) throw selectError;
+
+                        const mappingsWithExisting = {};
+                        (existingMiddleMappings || []).forEach(row => {
+                            const subject = row.subject_name || '全科目共通';
+                            if (!mappingsWithExisting[subject]) mappingsWithExisting[subject] = {};
+                            mappingsWithExisting[subject][row.source_number] = row.item_name;
+                        });
+                        Object.entries(mapping || {}).forEach(([subject, sources]) => {
+                            mappingsWithExisting[subject] = { ...(mappingsWithExisting[subject] || {}), ...sources };
+                        });
+                        assertSetMiddleMajorPairs(mappingsWithExisting, mapping);
 
                         const records = buildMiddleItemMappingInsertRecords(mapping, existingMiddleMappings || []);
                         if (records.length > 0) {
