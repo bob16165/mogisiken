@@ -124,7 +124,7 @@ OSS の利用ライセンスと、Edge Function への秘密処理の移行状�
 
 すでに `schools` などのテーブルが存在する本番 DB に `supabase-schema.sql` を再実行すると、`ERROR: 42P07: relation "schools" already exists` が発生します。その場合は初回構築 SQL を再実行せず、今回の RLS 強化だけなら [supabase-security-hardening.sql](supabase-security-hardening.sql) を SQL Editor で実行してください。
 
-問題番号と科目の対応を試験ごと・学校ごとに変更する場合は、`supabase-question-layout.sql` を追加適用してください。CSVアップロード画面の「問題範囲マスター」で、前半/後半、開始番号、終了番号、科目を設定して試験を登録できます。既存試験は従来の固定範囲を初期値として扱います。
+問題番号と科目の対応を試験ごと・学校ごとに変更する場合は、`supabase-question-layout.sql` を追加適用してください。CSVアップロード画面の「問題範囲マスター」で、前半/後半、開始番号、終了番号、科目を設定して試験を登録できます。問題範囲マスターを未設定にした場合は、問題番号からシステム既定の科目範囲を適用します。既存試験は従来の固定範囲を初期値として扱います。
 
 管理者ログインの初期登録は `supabase-admin-bootstrap.sql` を使います。先にSupabase Authで `admin@mogisiken.local`（またはSQL内で変更したメールアドレス）のユーザーを作成・確認済みにし、そのSQLを実行してください。アプリにはID `admin` とAuthで設定したパスワードでログインします。
 

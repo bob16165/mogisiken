@@ -880,7 +880,7 @@
             if (isSetMapping || isHorizontalSourceData) {
                 const checkedColumns = isSetMapping
                     ? [1]
-                    : headers.flatMap((header, index) => /^Q\d+$/.test(header) ? [index] : []);
+                    : headers.flatMap((header, index) => /^Q\d+(?:\.\d+)?$/i.test(header) ? [index] : []);
                 rows.slice(1).forEach((_, rowIndex) => {
                     checkedColumns.forEach(columnIndex => {
                         const cell = sheet[window.XLSX.utils.encode_cell({ r: rowIndex + 1, c: columnIndex })];
@@ -1804,8 +1804,8 @@
                             // 前半データ (Q1~Q128の位置を探す)
                             const frontStartIdx = headers.findIndex(h => h.includes('模範解答前半'));
                             if (frontStartIdx >= 0) {
-                                for (let i = frontStartIdx + 1; i < headers.length && headers[i].startsWith('Q'); i++) {
-                                    const qNum = headers[i].trim();
+                                for (let i = frontStartIdx + 1; i < headers.length && /^Q\d+(?:\.\d+)?$/i.test(headers[i]); i++) {
+                                    const qNum = headers[i].trim().replace(/\.\d+$/, '');
                                     const answer = parseAnswer(values[i]);
                                     if (answer !== null) {
                                         correctAnswersMap[qNum] = answer;
@@ -1816,8 +1816,8 @@
                             // 後半データ (Q1~Q122の位置を探す)
                             const backStartIdx = headers.findIndex((h, idx) => idx > frontStartIdx && h.includes('後半'));
                             if (backStartIdx >= 0) {
-                                for (let i = backStartIdx + 1; i < headers.length && headers[i].startsWith('Q'); i++) {
-                                    const qNum = 'B' + headers[i].trim().substring(1);
+                                for (let i = backStartIdx + 1; i < headers.length && /^Q\d+(?:\.\d+)?$/i.test(headers[i]); i++) {
+                                    const qNum = 'B' + headers[i].trim().replace(/^Q(\d+)(?:\.\d+)?$/i, '$1');
                                     const answer = parseAnswer(values[i]);
                                     if (answer !== null) {
                                         correctAnswersMap[qNum] = answer;
@@ -1840,8 +1840,8 @@
                             // 前半データ
                             const frontStartIdx = headers.findIndex(h => h.includes('出題基準前半'));
                             if (frontStartIdx >= 0) {
-                                for (let i = frontStartIdx + 1; i < headers.length && headers[i].startsWith('Q'); i++) {
-                                    const qNum = headers[i].trim();
+                                for (let i = frontStartIdx + 1; i < headers.length && /^Q\d+(?:\.\d+)?$/i.test(headers[i]); i++) {
+                                    const qNum = headers[i].trim().replace(/\.\d+$/, '');
                                     const source = values[i]?.trim();
                                     // N/A、空文字、-を無視
                                     if (source && source !== 'N/A' && source !== '-' && source !== '#N/A') {
@@ -1853,8 +1853,8 @@
                             // 後半データ
                             const backStartIdx = headers.findIndex((h, idx) => idx > frontStartIdx && h.includes('後半'));
                             if (backStartIdx >= 0) {
-                                for (let i = backStartIdx + 1; i < headers.length && headers[i].startsWith('Q'); i++) {
-                                    const qNum = 'B' + headers[i].trim().substring(1);
+                                for (let i = backStartIdx + 1; i < headers.length && /^Q\d+(?:\.\d+)?$/i.test(headers[i]); i++) {
+                                    const qNum = 'B' + headers[i].trim().replace(/^Q(\d+)(?:\.\d+)?$/i, '$1');
                                     const source = values[i]?.trim();
                                     // N/A、空文字、-を無視
                                     if (source && source !== 'N/A' && source !== '-' && source !== '#N/A') {
@@ -2325,7 +2325,7 @@
                                     <div>
                                         <h3 style={{ margin: 0, color: '#1565c0', fontSize: '16px' }}>問題範囲マスター</h3>
                                         <div style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>
-                                            この試験だけに適用されます。学校ごとに異なる構成も設定できます。
+                                            この試験だけに適用されます。未設定なら問題番号から標準の科目範囲を適用します。学校ごとに異なる構成も設定できます。
                                         </div>
                                     </div>
                                     <div style={{ display: 'flex', gap: '6px' }}>
