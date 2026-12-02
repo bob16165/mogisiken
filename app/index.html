@@ -862,6 +862,76 @@
                 );
         }
 
+        async function readSubjectSetMappingWorkbook(file) {
+            if (!/\.xlsx$/i.test(file.name)) return null;
+            if (!window.XLSX) throw new Error('Excel読込ライブラリを読み込めませんでした。');
+
+            const workbook = window.XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, cellNF: true });
+            const subjectBySheet = {
+                '必修': '必修',
+                '解剖': '解剖学',
+                '生理': '生理学',
+                '運動': '運動学',
+                '病理': '病理学',
+                '衛生': '衛生学',
+                'リハ': 'リハビリ医学',
+                '一般臨床': '一般臨床',
+                '外科': '外科学',
+                '整形': '整形外科',
+                '柔理': '柔整理論'
+            };
+            const mapping = {};
+            const seenSets = new Map();
+            let matchingSheetCount = 0;
+
+            workbook.SheetNames.forEach(sheetName => {
+                const sheet = workbook.Sheets[sheetName];
+                const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+                const headers = (rows[0] || []).map(value => String(value ?? '').trim());
+                const majorIndex = headers.indexOf('大項目');
+                const middleIndex = headers.indexOf('中項目');
+                const setIndex = headers.indexOf('SET番号');
+                if (majorIndex < 0 || middleIndex < 0 || setIndex < 0) return;
+                matchingSheetCount++;
+
+                const subjectName = subjectBySheet[sheetName];
+                if (!subjectName) {
+                    throw new Error(`「${sheetName}」シートの科目名を判定できません。科目別マッピングのシート名を確認してください。`);
+                }
+
+                rows.slice(1).forEach((row, rowIndex) => {
+                    const setCell = sheet[window.XLSX.utils.encode_cell({ r: rowIndex + 1, c: setIndex })];
+                    if (setCell && (setCell.t === 'd' || window.XLSX.SSF.is_date(setCell.z || ''))) {
+                        throw new Error(`「${sheetName}」シート${rowIndex + 2}行目のSET番号がExcelで日付に変換されています。SET番号列を「文字列」形式にしてください。`);
+                    }
+
+                    const majorName = String(row[majorIndex] ?? '').trim();
+                    const middleName = String(row[middleIndex] ?? '').trim();
+                    const setNumber = String(row[setIndex] ?? '').trim();
+                    if (!setNumber && !majorName && !middleName) return;
+                    if (!setNumber && !majorName && middleName === '記載なし') return;
+                    if (!setNumber || !majorName || !middleName) {
+                        throw new Error(`「${sheetName}」シート${rowIndex + 2}行目の大項目・中項目・SET番号を確認してください。`);
+                    }
+
+                    const setKey = JSON.stringify([subjectName, setNumber]);
+                    const previous = seenSets.get(setKey);
+                    if (previous && (previous.majorName !== majorName || previous.middleName !== middleName)) {
+                        throw new Error(`科目「${subjectName}」のSET番号「${setNumber}」に異なる項目名が複数あります。`);
+                    }
+                    if (previous) return;
+                    seenSets.set(setKey, { majorName, middleName });
+                    if (!mapping[subjectName]) mapping[subjectName] = {};
+                    mapping[subjectName][`MIDDLE_SET_${setNumber}`] = middleName;
+                    mapping[subjectName][`MIDDLE_MAJOR_SET_${setNumber}`] = majorName;
+                });
+            });
+
+            return matchingSheetCount > 0 && seenSets.size > 0
+                ? { mapping, rowCount: seenSets.size }
+                : null;
+        }
+
         async function readMappingFileAsCsv(file) {
             if (/\.csv$/i.test(file.name)) return readFileAsText(file);
             if (!/\.xlsx$/i.test(file.name)) {
@@ -1870,42 +1940,47 @@
                     
                     // 出典マッピングデータの読み込み（科目名,番号,項目名 または 番号,項目名）
                     if (isAdmin && sourceMappingFile) {
-                        const mappingText = await readMappingFileAsCsv(sourceMappingFile);
-                        const mappingLines = mappingText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
-                        if (mappingLines.length < 2) throw new Error('出典マッピングにヘッダー行とデータ行が必要です。');
-                        const mappingHeaders = parseCsvLine(mappingLines[0]).map(value => value.trim());
-                        
                         const newMapping = {};
-                        
-                        // SET番号から大項目・中項目を同時に登録する形式
-                        if (mappingHeaders.length === 4 && mappingHeaders[0] === '科目名' && mappingHeaders[1] === 'SET番号' && mappingHeaders[2] === '大項目' && mappingHeaders[3] === '中項目') {
-                            Object.assign(newMapping, parseSetPairedMappingCsv(mappingText).mapping);
-                        }
-                        // 3列形式（科目名,番号,項目名）の場合
-                        else if (mappingHeaders.length === 3 && mappingHeaders[0] === '科目名' && mappingHeaders[1] === '番号' && mappingHeaders[2] === '項目名') {
-                            for (let i = 1; i < mappingLines.length; i++) {
-                                const values = parseCsvLine(mappingLines[i]);
-                                if (values.length !== 3 || values.some(value => !value.trim())) {
-                                    throw new Error(`${i + 1}行目の科目名・番号・項目名を確認してください。`);
-                                }
-                                const [subjectName, number, itemName] = values.map(value => value.trim());
-                                if (!newMapping[subjectName]) newMapping[subjectName] = {};
-                                newMapping[subjectName][number] = itemName;
-                            }
-                        } 
-                        // 2列形式（番号,項目名）の場合（全科目共通）
-                        else if (mappingHeaders.length === 2 && mappingHeaders[0] === '番号' && mappingHeaders[1] === '項目名') {
-                            newMapping['全科目共通'] = {};
-                            for (let i = 1; i < mappingLines.length; i++) {
-                                const values = parseCsvLine(mappingLines[i]);
-                                if (values.length !== 2 || values.some(value => !value.trim())) {
-                                    throw new Error(`${i + 1}行目の番号・項目名を確認してください。`);
-                                }
-                                const [number, itemName] = values.map(value => value.trim());
-                                newMapping['全科目共通'][number] = itemName;
-                            }
+
+                        const workbookMapping = await readSubjectSetMappingWorkbook(sourceMappingFile);
+                        if (workbookMapping) {
+                            Object.assign(newMapping, workbookMapping.mapping);
                         } else {
-                            throw new Error('出典マッピングの形式が違います。SET形式は科目名,SET番号,大項目,中項目の4列、従来形式は科目名,番号,項目名の3列で作成してください。');
+                            const mappingText = await readMappingFileAsCsv(sourceMappingFile);
+                            const mappingLines = mappingText.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim());
+                            if (mappingLines.length < 2) throw new Error('出典マッピングにヘッダー行とデータ行が必要です。');
+                            const mappingHeaders = parseCsvLine(mappingLines[0]).map(value => value.trim());
+
+                            // SET番号から大項目・中項目を同時に登録する形式
+                            if (mappingHeaders.length === 4 && mappingHeaders[0] === '科目名' && mappingHeaders[1] === 'SET番号' && mappingHeaders[2] === '大項目' && mappingHeaders[3] === '中項目') {
+                                Object.assign(newMapping, parseSetPairedMappingCsv(mappingText).mapping);
+                            }
+                            // 3列形式（科目名,番号,項目名）の場合
+                            else if (mappingHeaders.length === 3 && mappingHeaders[0] === '科目名' && mappingHeaders[1] === '番号' && mappingHeaders[2] === '項目名') {
+                                for (let i = 1; i < mappingLines.length; i++) {
+                                    const values = parseCsvLine(mappingLines[i]);
+                                    if (values.length !== 3 || values.some(value => !value.trim())) {
+                                        throw new Error(`${i + 1}行目の科目名・番号・項目名を確認してください。`);
+                                    }
+                                    const [subjectName, number, itemName] = values.map(value => value.trim());
+                                    if (!newMapping[subjectName]) newMapping[subjectName] = {};
+                                    newMapping[subjectName][number] = itemName;
+                                }
+                            }
+                            // 2列形式（番号,項目名）の場合（全科目共通）
+                            else if (mappingHeaders.length === 2 && mappingHeaders[0] === '番号' && mappingHeaders[1] === '項目名') {
+                                newMapping['全科目共通'] = {};
+                                for (let i = 1; i < mappingLines.length; i++) {
+                                    const values = parseCsvLine(mappingLines[i]);
+                                    if (values.length !== 2 || values.some(value => !value.trim())) {
+                                        throw new Error(`${i + 1}行目の番号・項目名を確認してください。`);
+                                    }
+                                    const [number, itemName] = values.map(value => value.trim());
+                                    newMapping['全科目共通'][number] = itemName;
+                                }
+                            } else {
+                                throw new Error('出典マッピングの形式が違います。SET形式は科目名,SET番号,大項目,中項目の4列、または科目別の大項目・中項目・SET番号形式にしてください。従来形式は科目名,番号,項目名の3列で作成してください。');
+                            }
                         }
                         
                         // Supabaseに保存
@@ -2421,7 +2496,8 @@
                                     <div style={{ fontSize: '12px', color: '#666', marginTop: '5px' }}>
                                         形式1: 科目名,番号,項目名（例: 解剖学,1,骨格系）<br/>
                                         SET形式: 科目名,SET番号,大項目,中項目（Excelはこの4列を1枚目に作成。SETごとに1行で両方登録）<br/>
-                                        形式3: 番号,項目名（全科目共通）。CSVまたはExcel（.xlsx）の1枚目を読み込みます。SET番号列が日付になった場合は登録を止めます。中項目分析用マッピングは追加のみで、同じ対応はスキップし、登録済みの名称と異なる場合は中止します。その他のCSVは既存マッピングを置き換えます。
+                                    または「大項目・大項目番号・中項目・中項目番号・SET番号」列を持つ科目別シートのExcel。科目別シート名: 必修、解剖、生理、運動、病理、衛生、リハ、一般臨床、外科、整形、柔理<br/>
+                                    形式3: 番号,項目名（全科目共通）。CSVまたはExcel（.xlsx）を読み込みます。SET番号列が日付になった場合は登録を止めます。中項目分析用マッピングは追加のみで、同じ対応はスキップし、登録済みの名称と異なる場合は中止します。その他のCSVは既存マッピングを置き換えます。
                                     </div>
                                 </div>}
 
