@@ -299,6 +299,7 @@ export default function ExamTrendAnalysis() {
   const [status, setStatus] = useState<UploadStatus | null>(null);
   const [accessStatus, setAccessStatus] = useState<'loading' | 'signedOut' | 'ready' | 'error'>('loading');
   const [accessError, setAccessError] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -322,6 +323,12 @@ export default function ExamTrendAnalysis() {
           if (active) setAccessStatus('signedOut');
           return;
         }
+        const { data: profile, error: profileError } = await supabase.from('app_users')
+          .select('role')
+          .eq('id', sessionData.session.user.id)
+          .maybeSingle();
+        if (profileError) throw profileError;
+        if (!profile) throw new Error('利用者プロフィールが登録されていません。');
         const { data, error } = await supabase.from('exam_trend_data')
           .select('trend_ledger, major_ledger')
           .eq('id', 'global')
@@ -346,6 +353,7 @@ export default function ExamTrendAnalysis() {
         if (!initialHierarchy) throw new Error(`${initial.summary.subject}の大項目データがありません。`);
         setAnalysis(initial);
         setSelectedSubject(initial.summary.subject);
+        setIsAdmin(profile.role === 'admin');
         const requestedMajor = new URLSearchParams(window.location.search).get('major') ?? '';
         const requestedTopic = new URLSearchParams(window.location.search).get('topic') ?? '';
         const selection = findHierarchySelection(initialHierarchy, requestedMajor, requestedTopic);
@@ -477,7 +485,7 @@ export default function ExamTrendAnalysis() {
           <p className="trend-eyebrow">PRIVATE SYSTEM DATA</p>
           <h1>国家試験過去問の出題傾向分析</h1>
         </header>
-        <section className="trend-privacy panel" role={accessStatus === 'error' ? 'alert' : 'status'}>
+        <section className="trend-access-status panel" role={accessStatus === 'error' ? 'alert' : 'status'}>
           {accessStatus === 'loading'
             ? 'システムのログイン状態と非公開データを確認しています…'
             : accessStatus === 'signedOut'
@@ -494,19 +502,15 @@ export default function ExamTrendAnalysis() {
       <header className="trend-header">
         <p className="trend-eyebrow">NATIONAL EXAM TREND REFERENCE</p>
         <h1>国家試験過去問の出題傾向分析</h1>
+        <p className="trend-disclaimer">本データはMEAが分析を行ったものであり、将来の出題を予測するものではありません。</p>
         <p>大項目を入口に、中項目ごとの過去の出題数と回別推移を確認できます。</p>
         <a className="report-navigation-link" href="./app/past-questions.html">柔整過去問ページへ</a>
       </header>
 
-      <section className="trend-privacy" aria-label="データの取り扱い">
-        <strong>認証済みユーザー向けデータ</strong>
-        <span>出題傾向帳簿はRLSで保護されたSupabaseから取得します。手元のExcelはこのブラウザー内だけで処理し、サーバーには送信しません。</span>
-      </section>
-
       <section className="trend-upload panel">
         <div>
           <h2>分析帳簿から科目を選択</h2>
-          <p>科目別の集計済みデータを表示します。手元の分析Excelも読み込めます。</p>
+          <p>科目別の集計済みデータを表示します。</p>
         </div>
         {Object.keys(ledger).length > 0 && (
           <label className="trend-subject-select">
@@ -539,11 +543,15 @@ export default function ExamTrendAnalysis() {
             </select>
           </label>
         )}
-        <label className="upload-button">
-          Excelを追加で読み込む
-          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={handleUpload} />
-        </label>
-        {status && <p className={`upload-status ${status.kind}`} role="status">{status.message}</p>}
+        {isAdmin && (
+          <>
+            <label className="upload-button">
+              Excelを追加で読み込む
+              <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={handleUpload} />
+            </label>
+            {status && <p className={`upload-status ${status.kind}`} role="status">{status.message}</p>}
+          </>
+        )}
       </section>
 
       {analysis ? (
@@ -765,18 +773,12 @@ export default function ExamTrendAnalysis() {
           </section>
           )}
 
-          <aside className="trend-caveat">
-            <strong>データの見方</strong>
-            <p>出題数や割合は過去の出題を集計した記述値であり、将来の出題を予測するものではありません。分析対象に含まれない問題がある場合があります（このブックのカバー率: {analysis.summary.coveragePercent.toFixed(1)}%）。</p>
-            <p>大項目・中項目の回別件数は出題基準Excel、分析概要とカバー率は分析帳簿を使用しています。大項目別集計は問題文や解答を含みません。</p>
-            {analysis.interpretationNote && <p>{analysis.interpretationNote}</p>}
-          </aside>
         </>
       ) : (
         <section className="trend-empty panel">
           <div className="empty-icon" aria-hidden="true">↗</div>
           <h2>出題傾向データを読み込んでいます</h2>
-          <p>帳簿データの読み込みに失敗した場合は、分析Excelを選択してください。</p>
+          <p>{isAdmin ? '帳簿データの読み込みに失敗した場合は、分析Excelを選択してください。' : 'データが表示されない場合は、管理者にお問い合わせください。'}</p>
         </section>
       )}
     </main>

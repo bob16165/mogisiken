@@ -62,7 +62,7 @@ const DATABASE_VERSION = 1;
 const STORAGE_KEY = 'latest';
 const STORAGE_BUCKET = 'past-question-content';
 const ORIGINAL_STORAGE_BUCKET = 'original-question-content';
-const ORIGINAL_NOTICE = 'オリジナル問題は許可された学校内でのみ利用してください。外部への転載・再配布・共有・公開は禁止です。出力したPDFや印刷物も適切に管理してください。';
+const ORIGINAL_NOTICE = 'MEAオリジナル問題は許可された学校内でのみ利用してください。外部への転載・再配布・共有・公開は禁止です。出力したPDFや印刷物も適切に管理してください。';
 const WORKBOOK_PATH = 'workbook.xlsx';
 const ACUPUNCTURE_WORKBOOK_PATH = 'acupuncture-workbook.xlsx';
 const QUALIFICATION_GROUPS = ['acupuncture', 'acupuncture_massage'];
@@ -313,7 +313,7 @@ export default function PastQuestionPrototype({
   const [originalAccessWarning, setOriginalAccessWarning] = useState('');
   const [watermark, setWatermark] = useState('');
   const workbookPath = isAcupuncture ? ACUPUNCTURE_WORKBOOK_PATH : WORKBOOK_PATH;
-  const pageTitle = isAcupuncture ? '鍼灸国家試験 過去問' : original ? '柔整オリジナル問題' : '柔整国家試験 過去問';
+  const pageTitle = isAcupuncture ? '鍼灸国家試験 過去問' : original ? 'MEAオリジナル問題' : '柔整国家試験 過去問';
   const backLabel = isAcupuncture ? '鍼灸版へ戻る' : '柔整版へ戻る';
   const examPublisher = isAcupuncture
     ? '公益財団法人東洋療法研修試験財団'
@@ -474,12 +474,12 @@ export default function PastQuestionPrototype({
             if (!active || currentGeneration !== loadGeneration) return;
             if (permissionError) {
               setOriginalAllowed(false);
-              setOriginalAccessWarning(`オリジナル問題の利用許可を確認できませんでした。${permissionError.message}`);
+              setOriginalAccessWarning(`MEAオリジナル問題の利用許可を確認できませんでした。${permissionError.message}`);
               if (original) throw permissionError;
             } else {
               setOriginalAllowed(allowed === true);
               setOriginalAccessWarning('');
-              if (original && allowed !== true) throw new Error('オリジナル問題の利用は許可されていません。');
+              if (original && allowed !== true) throw new Error('MEAオリジナル問題の利用は許可されていません。');
             }
           }
           let nextWatermark = '';
@@ -501,7 +501,7 @@ export default function PastQuestionPrototype({
           const imported = parseWorkbook(await workbookFile.arrayBuffer(), !original);
           if (!active || currentGeneration !== loadGeneration) return;
           setQuestions(imported);
-          setFileName(original ? '柔整オリジナル問題.xlsx' : isAcupuncture ? '鍼灸過去問.xlsx' : '柔整過去問.xlsx');
+          setFileName(original ? 'MEAオリジナル問題.xlsx' : isAcupuncture ? '鍼灸過去問.xlsx' : '柔整過去問.xlsx');
           setMessage(`問題データを安全に読み込みました（${imported.length.toLocaleString()}問）。`);
           setRole(profile.role === 'teacher' ? 'teacher' : 'student');
           setUserId(profile.role === 'student' ? user.id : '');
@@ -1016,7 +1016,7 @@ export default function PastQuestionPrototype({
                 setAccessStatus('loading');
                 setOriginal(source === 'original');
               }} />
-              {source === 'past' ? '過去問' : 'オリジナル問題'}
+              {source === 'past' ? '過去問' : 'MEAオリジナル問題'}
             </label>
           ))}
           <a href="./school-questions.html">学校別オリジナル問題</a>
@@ -1282,7 +1282,7 @@ export default function PastQuestionPrototype({
             <section className="output-panel" aria-live="polite" ref={outputRef}>
               <div className="output-heading">
                 <div>
-                  <h2>{role === 'teacher' ? '出力問題' : original ? 'オリジナル問題' : '過去問'}</h2>
+                  <h2>{role === 'teacher' ? '出力問題' : original ? 'MEAオリジナル問題' : '過去問'}</h2>
                   <p>{output.length}問 / {searchMode === 'exam' && exam ? `第${exam}回` : `${subject || '全科目'}・選択した大項目`}</p>
                 </div>
                 {role === 'student' && studentOutputMode === 'screen' && (

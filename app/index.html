@@ -7440,7 +7440,7 @@
             return (
                 <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 2400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
                     <section role="dialog" aria-modal="true" aria-labelledby="original-access-title" style={{ background: 'white', borderRadius: '8px', padding: '24px', width: '100%', maxWidth: '600px', maxHeight: '80vh', overflow: 'auto' }}>
-                        <h2 id="original-access-title">オリジナル問題の学校別許可</h2>
+                        <h2 id="original-access-title">MEAオリジナル問題の学校別許可</h2>
                         <p>許可した柔整学科の学生・教員のみ利用できます。チェック変更は直ちに保存されます。</p>
                         <p>許可解除後も、既に保存・印刷された教材は回収できません。</p>
                         {loading && <p role="status">許可設定を読み込んでいます…</p>}
@@ -8328,7 +8328,7 @@
                 : qualificationGroup;
             const originalAccessControl = loggedInUser.role === 'admin' && (
                 <>
-                    <button type="button" onClick={() => setIsOriginalAccessOpen(true)} style={{ position: 'fixed', right: '16px', bottom: '16px', zIndex: 1000, padding: '10px 14px', background: '#1565c0', color: 'white', border: 0, borderRadius: '6px', cursor: 'pointer' }}>オリジナル問題の学校別許可</button>
+                    <button type="button" onClick={() => setIsOriginalAccessOpen(true)} style={{ position: 'fixed', right: '16px', bottom: '16px', zIndex: 1000, padding: '10px 14px', background: '#1565c0', color: 'white', border: 0, borderRadius: '6px', cursor: 'pointer' }}>MEAオリジナル問題の学校別許可</button>
                     {isOriginalAccessOpen && <OriginalQuestionAccessManager schools={schools} onClose={() => setIsOriginalAccessOpen(false)} />}
                 </>
             );
