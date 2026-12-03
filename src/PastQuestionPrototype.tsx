@@ -340,7 +340,10 @@ export default function PastQuestionPrototype({
   const [role, setRole] = useState<'student' | 'teacher'>('student');
   const [searchMode, setSearchMode] = useState<'area' | 'exam'>('area');
   const [subject, setSubject] = useState('');
-  const [exam, setExam] = useState('');
+  const [areaExamFrom, setAreaExamFrom] = useState('');
+  const [areaExamTo, setAreaExamTo] = useState('');
+  const [examSubject, setExamSubject] = useState('');
+  const [selectedExams, setSelectedExams] = useState<string[]>([]);
   const [categorySearch, setCategorySearch] = useState(trackerArea);
   const [questionSearch, setQuestionSearch] = useState('');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -740,8 +743,15 @@ export default function PastQuestionPrototype({
       if (searchMode === 'area') {
         if (caseOptionAvailable && caseOnly && !question.isCase) return false;
         if (!matchesQuestionArea(question, subject, selectedCategories, selectedMiddles, isAcupuncture)) return false;
-      } else if (exam && question.exam !== exam) {
-        return false;
+        if (areaExamFrom || areaExamTo) {
+          const questionExam = Number(question.exam);
+          if (!Number.isFinite(questionExam)) return false;
+          if (areaExamFrom && questionExam < Number(areaExamFrom)) return false;
+          if (areaExamTo && questionExam > Number(areaExamTo)) return false;
+        }
+      } else {
+        if (examSubject && question.subject !== examSubject) return false;
+        if (selectedExams.length > 0 && !selectedExams.includes(question.exam)) return false;
       }
       if (terms.length === 0) return true;
       const searchableText = normalized([
@@ -759,9 +769,30 @@ export default function PastQuestionPrototype({
       ].join(' '));
       return terms.every((term) => searchableText.includes(term));
     });
-  }, [questions, searchMode, subject, selectedCategories, selectedMiddles, isAcupuncture, exam, questionSearch, caseOnly, caseOptionAvailable]);
+  }, [
+    questions,
+    searchMode,
+    subject,
+    selectedCategories,
+    selectedMiddles,
+    isAcupuncture,
+    areaExamFrom,
+    areaExamTo,
+    examSubject,
+    selectedExams,
+    questionSearch,
+    caseOnly,
+    caseOptionAvailable,
+  ]);
+  const validAreaExamPeriod = !areaExamFrom || !areaExamTo || Number(areaExamFrom) <= Number(areaExamTo);
   const countValue = Number(requestedCount);
   const validCount = Number.isInteger(countValue) && countValue > 0;
+  const areaPeriodLabel = areaExamFrom || areaExamTo
+    ? `${areaExamFrom ? `第${areaExamFrom}回から` : ''}${areaExamTo ? `第${areaExamTo}回まで` : ''}`
+    : '全期間';
+  const outputScopeLabel = searchMode === 'exam'
+    ? `${examSubject || '全科目'}・${selectedExams.length > 0 ? selectedExams.map((item) => `第${item}回`).join('・') : '全出題回'}`
+    : `${subject || '全科目'}・選択した大項目・${areaPeriodLabel}`;
   const score = output.filter((item) => checkedAnswers[item.question.id]).length;
   const checkedCount = Object.keys(checkedAnswers).length;
 
@@ -843,7 +874,10 @@ export default function PastQuestionPrototype({
       setCheckedAnswers({});
       setSubject(subjects.includes(trackerSubject) ? trackerSubject : imported[0].subject);
       setSelectedCategories([]);
-      setExam('');
+      setAreaExamFrom('');
+      setAreaExamTo('');
+      setExamSubject('');
+      setSelectedExams([]);
       setMessage(`${file.name} を読み込みました（${imported.length}問）。教材をブラウザー内に保存しています。`);
       try {
         await saveQuestionBank(file.name, imported);
@@ -867,7 +901,7 @@ export default function PastQuestionPrototype({
   };
 
   const generateQuestions = () => {
-    if (!validCount || matchingQuestions.length === 0) return;
+    if (!validCount || matchingQuestions.length === 0 || (searchMode === 'area' && !validAreaExamPeriod)) return;
     const nextOutput = createOutput(matchingQuestions, countValue);
     setOutput(nextOutput);
     setCurrentSetId('');
@@ -1008,7 +1042,10 @@ export default function PastQuestionPrototype({
                 setSelectedCategories([]);
                 setSelectedMiddles([]);
                 setSubject('');
-                setExam('');
+                setAreaExamFrom('');
+                setAreaExamTo('');
+                setExamSubject('');
+                setSelectedExams([]);
                 setCategorySearch('');
                 setQuestionSearch('');
                 setSearchMode('area');
@@ -1195,6 +1232,24 @@ export default function PastQuestionPrototype({
                     </div>
                   </div>
                 ))}
+                <div className="exam-period-range">
+                  <label className="field-label">
+                    出題期間の開始回
+                    <select value={areaExamFrom} onChange={(event) => setAreaExamFrom(event.target.value)}>
+                      <option value="">指定なし</option>
+                      {exams.map((item) => <option key={item} value={item}>第{item}回</option>)}
+                    </select>
+                  </label>
+                  <label className="field-label">
+                    出題期間の終了回
+                    <select value={areaExamTo} onChange={(event) => setAreaExamTo(event.target.value)}>
+                      <option value="">指定なし</option>
+                      {exams.map((item) => <option key={item} value={item}>第{item}回</option>)}
+                    </select>
+                  </label>
+                </div>
+                <p className="muted">開始回・終了回の両方を未指定にすると全期間が対象です。片方のみの指定もできます。</p>
+                {!validAreaExamPeriod && <p className="warning-message" role="alert">開始回は終了回以前にしてください。</p>}
                 {caseOptionAvailable && (
                   <label className="case-only-option">
                     <input type="checkbox" checked={caseOnly} onChange={(event) => setCaseOnly(event.target.checked)} />
@@ -1203,13 +1258,37 @@ export default function PastQuestionPrototype({
                 )}
               </>
             ) : (
-              <label className="field-label">
-                {original ? 'オリジナル出題回' : '国家試験出題回'}
-                <select value={exam} onChange={(event) => setExam(event.target.value)}>
-                  <option value="">出題回を選択（すべて）</option>
-                  {exams.map((item) => <option key={item} value={item}>第{item}回</option>)}
-                </select>
-              </label>
+              <>
+                <label className="field-label">
+                  科目（未指定なら全科目）
+                  <select value={examSubject} onChange={(event) => setExamSubject(event.target.value)}>
+                    <option value="">全科目</option>
+                    {subjects.map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </label>
+                <div className="category-heading">
+                  <span>{original ? 'オリジナル出題回' : '国家試験出題回'}（{selectedExams.length > 0 ? `${selectedExams.length}件選択` : '全出題回'}）</span>
+                  <div>
+                    <button type="button" className="text-button" onClick={() => setSelectedExams(exams)}>すべて選択</button>
+                    <button type="button" className="text-button" onClick={() => setSelectedExams([])}>選択解除</button>
+                  </div>
+                </div>
+                <div className="category-list" role="group" aria-label={original ? 'オリジナル出題回' : '国家試験出題回'}>
+                  {exams.map((item) => (
+                    <label key={item}>
+                      <input
+                        type="checkbox"
+                        checked={selectedExams.includes(item)}
+                        onChange={(event) => setSelectedExams(event.target.checked
+                          ? [...selectedExams, item]
+                          : selectedExams.filter((selected) => selected !== item))}
+                      />
+                      第{item}回
+                    </label>
+                  ))}
+                </div>
+                <p className="muted">出題回を選択しない場合は全出題回が対象です。</p>
+              </>
             )}
 
             {searchMode === 'area' && subject && !original && !isAcupuncture && (
@@ -1270,7 +1349,7 @@ export default function PastQuestionPrototype({
               <p className="match-count">
                 該当 {matchingQuestions.length}問。指定数が該当数より多い場合は、該当する問題をすべて出力します。
               </p>
-              <button type="button" className="primary-button generate-button" onClick={generateQuestions} disabled={!validCount || matchingQuestions.length === 0 || busy || studyBusy}>
+              <button type="button" className="primary-button generate-button" onClick={generateQuestions} disabled={!validCount || matchingQuestions.length === 0 || busy || studyBusy || (searchMode === 'area' && !validAreaExamPeriod)}>
                 {role === 'student' && studentOutputMode === 'pdf' ? '問題を作成してPDFをダウンロード' : '問題を出力'}
               </button>
             </div>
@@ -1283,7 +1362,7 @@ export default function PastQuestionPrototype({
               <div className="output-heading">
                 <div>
                   <h2>{role === 'teacher' ? '出力問題' : original ? 'MEAオリジナル問題' : '過去問'}</h2>
-                  <p>{output.length}問 / {searchMode === 'exam' && exam ? `第${exam}回` : `${subject || '全科目'}・選択した大項目`}</p>
+                  <p>{output.length}問 / {outputScopeLabel}</p>
                 </div>
                 {role === 'student' && studentOutputMode === 'screen' && (
                   <p className="score-summary">正解 {score} / 解答済み {checkedCount}</p>

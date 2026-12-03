@@ -307,6 +307,16 @@
   margin-top: 3px;
 }
 
+.exam-period-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.exam-period-range .field-label {
+  margin: 14px 0 0;
+}
+
 .muted,
 .match-count {
   color: #64748b;
@@ -555,6 +565,10 @@
   .category-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .exam-period-range {
+    grid-template-columns: 1fr;
   }
 }
 
