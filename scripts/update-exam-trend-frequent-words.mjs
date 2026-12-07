@@ -19,6 +19,7 @@ for (const file of (await readdir(directory)).filter((name) => name.endsWith('.x
   if (seen.has(subject)) throw new Error(`Duplicate workbook for ${subject}.`)
   if (!report.frequentWords) throw new Error(`Frequent-word sheet missing in ${file}.`)
   ledger[subject].frequentWords = report.frequentWords
+  ledger[subject].frequentWordMinimumRate = report.frequentWordMinimumRate
   seen.add(subject)
 }
 const missing = Object.keys(ledger).filter((subject) => !seen.has(subject))

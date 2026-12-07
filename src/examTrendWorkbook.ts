@@ -49,6 +49,7 @@ export interface ExamTrendWorkbook {
   topicTrends: TopicExamTrend[];
   interpretationNote: string;
   frequentWords?: FrequentWord[];
+  frequentWordMinimumRate?: number;
 }
 
 export type ExamTrendLedger = Record<string, ExamTrendWorkbook>;
@@ -144,10 +145,12 @@ export function isExamTrendLedger(value: unknown): value is ExamTrendLedger {
   return Object.entries(value).every(([subject, report]) => {
     if (!report || typeof report !== 'object') return false;
     const candidate = report as Partial<ExamTrendWorkbook>;
+    const minimumRate = candidate.frequentWordMinimumRate ?? 0.2;
     return candidate.summary?.subject === subject
       && Array.isArray(candidate.topics)
       && Array.isArray(candidate.overallTrend)
       && Array.isArray(candidate.topicTrends)
+      && (minimumRate === 0.1 || minimumRate === 0.2)
       && (candidate.frequentWords === undefined || (Array.isArray(candidate.frequentWords)
         && candidate.frequentWords.every((entry) => entry
           && typeof entry.major === 'string' && !!entry.major.trim()
@@ -156,7 +159,7 @@ export function isExamTrendLedger(value: unknown): value is ExamTrendLedger {
           && Number.isInteger(entry.questionCount) && entry.questionCount >= 0
           && Number.isInteger(entry.targetCount) && entry.targetCount > 0
           && entry.questionCount <= entry.targetCount
-          && Number.isFinite(entry.rate) && entry.rate >= 0.2 && entry.rate <= 1)));
+          && Number.isFinite(entry.rate) && entry.rate >= minimumRate && entry.rate <= 1)));
   });
 }
 
@@ -292,7 +295,7 @@ function parseFrequentWords(workbook: XLSX.WorkBook, subject: string): FrequentW
       throw new Error(`「${SHEETS.frequentWords}」シートの${index + 2}行目を読み取れません。`);
     }
     return { major, middle, word, questionCount, targetCount, rate };
-  }).filter((entry) => entry.rate >= 0.2)
+  }).filter((entry) => entry.rate >= 0.1)
     .sort((left, right) => right.rate - left.rate || left.word.localeCompare(right.word, 'ja')
       || left.major.localeCompare(right.major, 'ja') || left.middle.localeCompare(right.middle, 'ja'));
 }
@@ -350,5 +353,8 @@ export function parseExamTrendWorkbook(buffer: ArrayBuffer): ExamTrendWorkbook {
   }
 
   const frequentWords = parseFrequentWords(workbook, summary.subject);
-  return { summary, topics, overallTrend, topicTrends, interpretationNote, frequentWords };
+  return {
+    summary, topics, overallTrend, topicTrends, interpretationNote, frequentWords,
+    frequentWordMinimumRate: frequentWords === undefined ? undefined : 0.1,
+  };
 }

@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import * as XLSX from '@e965/xlsx'
 import {
-  frequentWordsForSelection, isHighFrequencyWord, judoRegionCategory,
+  frequentWordsForSelection, isExamTrendLedger, isHighFrequencyWord, judoRegionCategory,
   parseExamTrendWorkbook, splitJudoRegionMajors,
 } from '../src/examTrendWorkbook.ts'
 
@@ -30,12 +30,17 @@ const row = (word, count, total, rate) => ['大', '中', 1, word, count, total, 
 
 test('frequency thresholds use the raw rate and retain workbook categories', () => {
   const report = parseExamTrendWorkbook(workbook('解剖学', [
-    row('below', 1, 10, 0.19), row('boundary', 2, 10, 0.2),
+    row('excluded', 1, 10, 0.0999), row('reference', 1, 10, 0.1),
+    row('below', 1, 10, 0.1999), row('boundary', 2, 10, 0.2),
     row('forty', 4, 10, 0.4), row('high', 5, 10, 0.5),
   ]))
-  assert.deepEqual(report.frequentWords.map((word) => word.word), ['high', 'forty', 'boundary'])
+  assert.deepEqual(report.frequentWords.map((word) => word.word), ['high', 'forty', 'boundary', 'below', 'reference'])
   assert.equal(report.frequentWords[0].major, '大')
   assert.equal(report.frequentWords[0].middle, '中')
+  assert.equal(report.frequentWordMinimumRate, 0.1)
+  assert.equal(isExamTrendLedger({ '解剖学': report }), true)
+  assert.equal(isExamTrendLedger({ '解剖学': { ...report, frequentWordMinimumRate: undefined } }), false)
+  assert.equal(isExamTrendLedger({ '解剖学': { ...report, frequentWordMinimumRate: undefined, frequentWords: report.frequentWords.filter((word) => word.rate >= 0.2) } }), true)
   assert.equal(isHighFrequencyWord(0.4), false)
   assert.equal(isHighFrequencyWord(0.40001), true)
 })

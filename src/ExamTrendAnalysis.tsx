@@ -18,6 +18,7 @@ import type {
   ExamTrendMajorSubject,
   ExamTrendMajorTopic,
   ExamTrendWorkbook,
+  FrequentWord,
 } from './examTrendWorkbook';
 import './ExamTrendAnalysis.css';
 
@@ -334,6 +335,26 @@ function MiddleItemsTable({
   );
 }
 
+function FrequentWordsTable({ words }: { words: FrequentWord[] }) {
+  return (
+    <div className="topic-table-scroll frequent-words-table">
+      <table>
+        <thead><tr><th scope="col">頻出語</th><th scope="col">大項目 / 中項目（分析帳簿）</th><th scope="col">出現問題数 / 対象問題数</th><th scope="col">出題割合</th></tr></thead>
+        <tbody>
+          {words.map((entry, index) => (
+            <tr className={isHighFrequencyWord(entry.rate) ? 'high-frequency' : ''} key={`${entry.major}::${entry.middle}::${entry.word}::${index}`}>
+              <th scope="row">{entry.word} {isHighFrequencyWord(entry.rate) && <span className="high-frequency-badge">高頻出</span>}</th>
+              <td>{entry.major} / {entry.middle}</td>
+              <td>{formatNumber(entry.questionCount)} / {formatNumber(entry.targetCount)}問</td>
+              <td>{(entry.rate * 100).toFixed(1)}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function ExamTrendAnalysis() {
   const [analysis, setAnalysis] = useState<ExamTrendWorkbook | null>(null);
   const [ledger, setLedger] = useState<ExamTrendLedger>({});
@@ -461,6 +482,8 @@ export default function ExamTrendAnalysis() {
       : [],
     [analysis, selectedMajor, selectedTopic],
   );
+  const primaryWords = selectedFrequentWords.filter((entry) => entry.rate >= 0.2);
+  const referenceWords = selectedFrequentWords.filter((entry) => entry.rate >= 0.1 && entry.rate < 0.2);
 
   const selectedTopicTrend = useMemo(() => {
     if (selectedHierarchyTopic) {
@@ -801,27 +824,23 @@ export default function ExamTrendAnalysis() {
                 <h2>{selectedTopicLabel ? `${selectedTopicLabel}の頻出語` : '頻出語'}</h2>
               </div>
             </div>
-            <p className="table-hint">選択した中項目の対象問題における出題割合が20%以上の語を、割合順に表示します。40%を超える語は高頻出です。上の期間選択には連動しません。</p>
+            <p className="table-hint">選択した中項目の対象問題における出題割合が20%以上の語を表示し、10%以上20%未満の語を参考として補足します。それぞれ割合順で、40%を超える語は高頻出です。上の期間選択には連動しません。</p>
             {analysis.frequentWords === undefined ? (
               <p className="empty-search">頻出語データがありません。管理者に分析帳簿の更新を依頼してください。</p>
-            ) : selectedFrequentWords.length === 0 ? (
-              <p className="empty-search">選択した中項目に対応する、出題割合が20%以上の頻出語はありません。分類Excelと分析帳簿の項目が異なる場合もあります。</p>
             ) : (
-              <div className="topic-table-scroll frequent-words-table">
-                <table>
-                  <thead><tr><th scope="col">頻出語</th><th scope="col">大項目 / 中項目（分析帳簿）</th><th scope="col">出現問題数 / 対象問題数</th><th scope="col">出題割合</th></tr></thead>
-                  <tbody>
-                    {selectedFrequentWords.map((entry, index) => (
-                      <tr className={isHighFrequencyWord(entry.rate) ? 'high-frequency' : ''} key={`${entry.major}::${entry.middle}::${entry.word}::${index}`}>
-                        <th scope="row">{entry.word} {isHighFrequencyWord(entry.rate) && <span className="high-frequency-badge">高頻出</span>}</th>
-                        <td>{entry.major} / {entry.middle}</td>
-                        <td>{formatNumber(entry.questionCount)} / {formatNumber(entry.targetCount)}問</td>
-                        <td>{(entry.rate * 100).toFixed(1)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <h3 className="frequent-words-heading">頻出語（20%以上）</h3>
+                {primaryWords.length > 0
+                  ? <FrequentWordsTable words={primaryWords} />
+                  : <p className="empty-search">選択した中項目に20%以上の頻出語はありません。</p>}
+                <h3 className="frequent-words-heading">参考（10%以上20%未満）</h3>
+                {analysis.frequentWordMinimumRate !== 0.1
+                  ? <p className="empty-search">参考語はまだ登録されていません。管理者に分析帳簿の更新を依頼してください。</p>
+                  : referenceWords.length > 0
+                    ? <FrequentWordsTable words={referenceWords} />
+                    : <p className="empty-search">選択した中項目に参考語はありません。</p>}
+                <p className="period-caveat">分類Excelと分析帳簿の項目が異なる場合、対応する語を表示できないことがあります。</p>
+              </>
             )}
           </section>
 
