@@ -514,19 +514,6 @@
   min-width: 210px;
 }
 
-.judo-subgroup {
-  margin: 10px;
-  border: 1px solid var(--trend-border);
-  border-radius: 7px;
-}
-
-.judo-subgroup > summary {
-  padding: 10px 12px;
-  color: #174b74;
-  cursor: pointer;
-  font-weight: 700;
-}
-
 .frequent-words-table table {
   min-width: 700px;
 }

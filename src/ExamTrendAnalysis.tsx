@@ -5,9 +5,11 @@ import {
   isExamTrendLedger,
   isExamTrendMajorLedger,
   isHighFrequencyWord,
+  frequentWordsForSelection,
   judoRegionCategory,
   parseExamTrendWorkbook,
   resolveExamTrendWorkbook,
+  splitJudoRegionMajors,
   summarizeTopicPeriod as summarizeLedgerTopicPeriod,
 } from './examTrendWorkbook';
 import type {
@@ -184,7 +186,9 @@ function findHierarchySelection(
   const candidates = subject.majors.flatMap((major) =>
     major.middleItems.map((middle) => ({ majorName: major.name, topic: middle })));
   return candidates.find(({ majorName, topic }) =>
-    topic.name === requestedTopic && (!requestedMajor || majorName === requestedMajor))
+    topic.name === requestedTopic && (!requestedMajor || majorName === requestedMajor
+      || (subject.subject === '柔道整復学' && ['上肢', '下肢', '頭部・体幹'].includes(requestedMajor)
+        && majorName === `${requestedMajor}${judoRegionCategory(topic.name)}`)))
     ?? candidates
       .map(({ majorName, topic }) => ({
         majorName,
@@ -330,20 +334,6 @@ function MiddleItemsTable({
   );
 }
 
-function judoRegionGroups(major: RankedHierarchyMajor) {
-  const groups: Record<ReturnType<typeof judoRegionCategory>, RankedHierarchyTopic[]> = {
-    '骨折各論': [],
-    '脱臼各論': [],
-    '軟部組織損傷各論': [],
-    'その他': [],
-  };
-  major.middleItems.forEach((middle) => {
-    groups[judoRegionCategory(middle.name)].push(middle);
-  });
-  return Object.entries(groups).map(([name, items]) => ({ name, items }))
-    .filter((group) => group.items.length > 0);
-}
-
 export default function ExamTrendAnalysis() {
   const [analysis, setAnalysis] = useState<ExamTrendWorkbook | null>(null);
   const [ledger, setLedger] = useState<ExamTrendLedger>({});
@@ -403,12 +393,15 @@ export default function ExamTrendAnalysis() {
           throw new Error('分析帳簿と大項目データの科目が一致しません。');
         }
         if (!active) return;
+        const displayMajorLedger = Object.fromEntries(
+          Object.entries(loadedMajor).map(([subject, hierarchy]) => [subject, splitJudoRegionMajors(hierarchy)]),
+        );
         setLedger(loaded);
-        setMajorLedger(loadedMajor);
+        setMajorLedger(displayMajorLedger);
         const requestedSubject = new URLSearchParams(window.location.search).get('subject') ?? '柔道整復学';
         const initial = resolveExamTrendWorkbook(loaded, requestedSubject) ?? Object.values(loaded)[0];
         if (!initial) throw new Error('利用できる出題傾向データがありません。');
-        const initialHierarchy = loadedMajor[initial.summary.subject];
+        const initialHierarchy = displayMajorLedger[initial.summary.subject];
         if (!initialHierarchy) throw new Error(`${initial.summary.subject}の大項目データがありません。`);
         setAnalysis(initial);
         setSelectedSubject(initial.summary.subject);
@@ -461,6 +454,12 @@ export default function ExamTrendAnalysis() {
       ? findHierarchyTopic(activeHierarchy, selectedMajor, selectedTopic)
       : null,
     [activeHierarchy, selectedMajor, selectedTopic, uploadedAnalysis],
+  );
+  const selectedFrequentWords = useMemo(
+    () => analysis?.frequentWords
+      ? frequentWordsForSelection(analysis.frequentWords, analysis.summary.subject, selectedMajor, selectedTopic)
+      : [],
+    [analysis, selectedMajor, selectedTopic],
   );
 
   const selectedTopicTrend = useMemo(() => {
@@ -684,18 +683,9 @@ export default function ExamTrendAnalysis() {
                       ({major.examRate.toFixed(1)}%)
                     </span>
                   </summary>
-                  {selectedSubject === '柔道整復学' && ['上肢', '下肢', '頭部・体幹'].includes(major.name)
-                    ? judoRegionGroups(major).map((group) => (
-                      <details className="judo-subgroup" key={group.name} open={!!search}>
-                        <summary>{group.name}（{formatNumber(group.items.reduce((sum, item) => sum + item.questionCount, 0))}問）</summary>
-                        <MiddleItemsTable majorName={major.name} middleItems={group.items}
-                          selectedMajor={selectedMajor} selectedTopic={selectedTopic}
-                          onSelect={(nextMajor, nextTopic) => { setSelectedMajor(nextMajor); setSelectedTopic(nextTopic); }} />
-                      </details>
-                    ))
-                    : <MiddleItemsTable majorName={major.name} middleItems={major.middleItems}
-                      selectedMajor={selectedMajor} selectedTopic={selectedTopic}
-                      onSelect={(nextMajor, nextTopic) => { setSelectedMajor(nextMajor); setSelectedTopic(nextTopic); }} />}
+                  <MiddleItemsTable majorName={major.name} middleItems={major.middleItems}
+                    selectedMajor={selectedMajor} selectedTopic={selectedTopic}
+                    onSelect={(nextMajor, nextTopic) => { setSelectedMajor(nextMajor); setSelectedTopic(nextTopic); }} />
                 </details>
               ))}
               {visibleMajors.length === 0 && <p className="empty-search">一致する大項目・中項目はありません。</p>}
@@ -808,20 +798,20 @@ export default function ExamTrendAnalysis() {
             <div className="section-heading">
               <div>
                 <p className="trend-eyebrow">FREQUENT TERMS</p>
-                <h2>頻出語</h2>
+                <h2>{selectedTopicLabel ? `${selectedTopicLabel}の頻出語` : '頻出語'}</h2>
               </div>
             </div>
-            <p className="table-hint">分析帳簿の中項目別の対象問題における出題割合が20%以上の語を、割合順に表示します。40%を超える語は高頻出です。上の期間選択には連動しません。</p>
+            <p className="table-hint">選択した中項目の対象問題における出題割合が20%以上の語を、割合順に表示します。40%を超える語は高頻出です。上の期間選択には連動しません。</p>
             {analysis.frequentWords === undefined ? (
               <p className="empty-search">頻出語データがありません。管理者に分析帳簿の更新を依頼してください。</p>
-            ) : analysis.frequentWords.length === 0 ? (
-              <p className="empty-search">出題割合が20%以上の頻出語はありません。</p>
+            ) : selectedFrequentWords.length === 0 ? (
+              <p className="empty-search">選択した中項目に対応する、出題割合が20%以上の頻出語はありません。分類Excelと分析帳簿の項目が異なる場合もあります。</p>
             ) : (
               <div className="topic-table-scroll frequent-words-table">
                 <table>
                   <thead><tr><th scope="col">頻出語</th><th scope="col">大項目 / 中項目（分析帳簿）</th><th scope="col">出現問題数 / 対象問題数</th><th scope="col">出題割合</th></tr></thead>
                   <tbody>
-                    {[...analysis.frequentWords].sort((a, b) => b.rate - a.rate).map((entry, index) => (
+                    {selectedFrequentWords.map((entry, index) => (
                       <tr className={isHighFrequencyWord(entry.rate) ? 'high-frequency' : ''} key={`${entry.major}::${entry.middle}::${entry.word}::${index}`}>
                         <th scope="row">{entry.word} {isHighFrequencyWord(entry.rate) && <span className="high-frequency-badge">高頻出</span>}</th>
                         <td>{entry.major} / {entry.middle}</td>

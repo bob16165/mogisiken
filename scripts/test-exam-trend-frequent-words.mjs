@@ -1,7 +1,10 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import * as XLSX from '@e965/xlsx'
-import { isHighFrequencyWord, judoRegionCategory, parseExamTrendWorkbook } from '../src/examTrendWorkbook.ts'
+import {
+  frequentWordsForSelection, isHighFrequencyWord, judoRegionCategory,
+  parseExamTrendWorkbook, splitJudoRegionMajors,
+} from '../src/examTrendWorkbook.ts'
 
 function workbook(subject, wordRows, rateHeader = '出題割合') {
   const book = XLSX.utils.book_new()
@@ -51,4 +54,45 @@ test('judo region categories distinguish dislocations with fractures and 肘内�
   assert.equal(judoRegionCategory('肘内障'), '脱臼各論')
   assert.equal(judoRegionCategory('手関節部・手指部の変形および軟部組織損傷'), '軟部組織損傷各論')
   assert.equal(judoRegionCategory('不明'), 'その他')
+})
+
+test('judo regions become nine independent major items with conserved counts', () => {
+  const counts = (n) => Array(34).fill(n)
+  const regions = ['上肢', '下肢', '頭部・体幹']
+  const majors = regions.map((name) => ({
+    name, trendCounts: counts(6), middleItems: [
+      { name: '鎖骨骨折', trendCounts: counts(1) },
+      { name: '肘内障', trendCounts: counts(2) },
+      { name: '肩部の軟部組織損傷', trendCounts: counts(3) },
+    ],
+  }))
+  const original = { subject: '柔道整復学', majors }
+  const result = splitJudoRegionMajors(original)
+  assert.equal(result.majors.length, 9)
+  for (const region of regions) {
+    for (const category of ['骨折各論', '脱臼各論', '軟部組織損傷各論']) {
+      assert.ok(result.majors.some((major) => major.name === region + category))
+    }
+    const split = result.majors.filter((major) => major.name.startsWith(region))
+    assert.equal(split.reduce((sum, major) => sum + major.trendCounts[0], 0), 6)
+  }
+  assert.equal(original.majors.length, 3)
+})
+
+test('frequent words follow selected major and middle, including verified aliases', () => {
+  const word = (major, middle, name, rate) => ({ major, middle, word: name, rate, questionCount: 1, targetCount: 2 })
+  const words = [
+    word('上肢骨折各論', '鎖骨骨折', '低', 0.2),
+    word('上肢骨折各論', '鎖骨骨折', '高', 0.5),
+    word('上肢骨折各論', '肩甲骨骨折', '別中項目', 0.9),
+    word('下肢骨折各論', '鎖骨骨折', '別大項目', 0.8),
+    word('骨折', '骨折症状', '骨折の症状', 0.3),
+    word('脱臼', '脱臼症状', '脱臼の症状', 0.3),
+    word('別', '記載なし', '曖昧', 0.3),
+  ]
+  assert.deepEqual(frequentWordsForSelection(words, '柔道整復学', '上肢骨折各論', '鎖骨骨折').map((x) => x.word), ['高', '低'])
+  assert.deepEqual(frequentWordsForSelection(words, '柔道整復学', '骨折', '症状').map((x) => x.word), ['骨折の症状'])
+  assert.deepEqual(frequentWordsForSelection(words, '柔道整復学', '脱臼', '症状').map((x) => x.word), ['脱臼の症状'])
+  assert.deepEqual(frequentWordsForSelection(words, '柔道整復学', '大項目未設定', '記載なし'), [])
+  assert.deepEqual(frequentWordsForSelection(words, '柔道整復学', '', '肩甲骨骨折').map((x) => x.word), ['別中項目'])
 })

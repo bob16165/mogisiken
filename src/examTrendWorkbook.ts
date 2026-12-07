@@ -80,6 +80,60 @@ export function judoRegionCategory(name: string): '骨折各論' | '脱臼各論
   return 'その他';
 }
 
+export function splitJudoRegionMajors(subject: ExamTrendMajorSubject): ExamTrendMajorSubject {
+  if (subject.subject !== '柔道整復学') return subject;
+  const majors = subject.majors.flatMap((major) => {
+    if (!['上肢', '下肢', '頭部・体幹'].includes(major.name)) return [major];
+    const groups = new Map<string, ExamTrendMajorItem>();
+    for (const middle of major.middleItems) {
+      const name = `${major.name}${judoRegionCategory(middle.name)}`;
+      let group = groups.get(name);
+      if (!group) {
+        group = { name, trendCounts: Array(34).fill(0), middleItems: [] };
+        groups.set(name, group);
+      }
+      group.middleItems.push(middle);
+      middle.trendCounts.forEach((count, index) => { group.trendCounts[index] += count; });
+    }
+    return [...groups.values()];
+  });
+  return { ...subject, majors };
+}
+
+const FREQUENT_WORD_MIDDLE_ALIASES: Record<string, Record<string, Record<string, string>>> = {
+  '柔道整復学': {
+    '骨折': { '分類': '骨折分類', '症状': '骨折症状', '合併症': '骨折合併症' },
+    '脱臼': { '分類': '脱臼分類', '症状': '脱臼症状', '合併症': '脱臼合併症' },
+  },
+  '解剖学': {
+    '感覚器系': { '外皮': '感覚器外皮' },
+    '神経系': { '概説': '神経概説' },
+    '体表解剖': { '骨格': '体表解剖骨格', '筋': '体表解剖筋' },
+  },
+  '病理学': {
+    '炎症': { '一般': '炎症の一般', '分類': '炎症の分類' },
+    '腫瘍': { '分類': '腫瘍の分類' },
+  },
+  '一般臨床': { '触診': { '腹部': '触診腹部' } },
+  '外科学': {
+    '意識障害': { '分類': '意識障害の分類' },
+    '滅菌法と消毒法': { '種類': '滅菌、消毒の種類' },
+  },
+  '衛生学': { '環境衛生': { '環境と健康': '環境衛生の環境と健康' } },
+};
+
+export function frequentWordsForSelection(
+  words: FrequentWord[],
+  subject: string,
+  major: string,
+  middle: string,
+): FrequentWord[] {
+  if (!middle || (major === '大項目未設定' && middle === '記載なし')) return [];
+  const workbookMiddle = FREQUENT_WORD_MIDDLE_ALIASES[subject]?.[major]?.[middle] ?? middle;
+  return words.filter((entry) => entry.middle === workbookMiddle && (!major || entry.major === major))
+    .sort((left, right) => right.rate - left.rate || left.word.localeCompare(right.word, 'ja'));
+}
+
 const SUBJECT_ALIASES: Record<string, string> = {
   'リハビリ医学': 'リハ医学',
   '柔整理論': '柔道整復学',
