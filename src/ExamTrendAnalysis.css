@@ -514,6 +514,38 @@
   min-width: 210px;
 }
 
+.judo-subgroup {
+  margin: 10px;
+  border: 1px solid var(--trend-border);
+  border-radius: 7px;
+}
+
+.judo-subgroup > summary {
+  padding: 10px 12px;
+  color: #174b74;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.frequent-words-table table {
+  min-width: 700px;
+}
+
+.frequent-words-table .high-frequency {
+  background: #fff3e8;
+}
+
+.high-frequency-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #b93815;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .show-more {
   display: block;
   margin: 14px auto 0;

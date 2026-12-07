@@ -33,12 +33,22 @@ export interface TopicExamTrend {
   questionCount: number;
 }
 
+export interface FrequentWord {
+  major: string;
+  middle: string;
+  word: string;
+  questionCount: number;
+  targetCount: number;
+  rate: number;
+}
+
 export interface ExamTrendWorkbook {
   summary: ExamTrendSummary;
   topics: TopicFrequency[];
   overallTrend: ExamYearTrend[];
   topicTrends: TopicExamTrend[];
   interpretationNote: string;
+  frequentWords?: FrequentWord[];
 }
 
 export type ExamTrendLedger = Record<string, ExamTrendWorkbook>;
@@ -59,6 +69,17 @@ export interface ExamTrendMajorSubject {
 
 export type ExamTrendMajorLedger = Record<string, ExamTrendMajorSubject>;
 
+export function isHighFrequencyWord(rate: number): boolean {
+  return rate > 0.4;
+}
+
+export function judoRegionCategory(name: string): '骨折各論' | '脱臼各論' | '軟部組織損傷各論' | 'その他' {
+  if (name.includes('軟部組織損傷')) return '軟部組織損傷各論';
+  if (name.includes('脱臼') || name === '肘内障') return '脱臼各論';
+  if (name.includes('骨折')) return '骨折各論';
+  return 'その他';
+}
+
 const SUBJECT_ALIASES: Record<string, string> = {
   'リハビリ医学': 'リハ医学',
   '柔整理論': '柔道整復学',
@@ -72,7 +93,16 @@ export function isExamTrendLedger(value: unknown): value is ExamTrendLedger {
     return candidate.summary?.subject === subject
       && Array.isArray(candidate.topics)
       && Array.isArray(candidate.overallTrend)
-      && Array.isArray(candidate.topicTrends);
+      && Array.isArray(candidate.topicTrends)
+      && (candidate.frequentWords === undefined || (Array.isArray(candidate.frequentWords)
+        && candidate.frequentWords.every((entry) => entry
+          && typeof entry.major === 'string' && !!entry.major.trim()
+          && typeof entry.middle === 'string' && !!entry.middle.trim()
+          && typeof entry.word === 'string' && !!entry.word.trim()
+          && Number.isInteger(entry.questionCount) && entry.questionCount >= 0
+          && Number.isInteger(entry.targetCount) && entry.targetCount > 0
+          && entry.questionCount <= entry.targetCount
+          && Number.isFinite(entry.rate) && entry.rate >= 0.2 && entry.rate <= 1)));
   });
 }
 
@@ -152,6 +182,7 @@ const SHEETS = {
   overallTrend: '3_対象中項目の年度推移',
   topicTrends: '4_中項目別の年度推移',
   notes: '6_解釈上の注意',
+  frequentWords: '16_医学用語・言語抽出の頻出語',
 } as const;
 
 const text = (value: unknown) => String(value ?? '').trim();
@@ -176,6 +207,40 @@ function columnIndex(headers: SheetRow, name: string, sheetName: string): number
 
 function cell(row: SheetRow, headers: SheetRow, name: string, sheetName: string) {
   return row[columnIndex(headers, name, sheetName)];
+}
+
+function parseFrequentWords(workbook: XLSX.WorkBook, subject: string): FrequentWord[] | undefined {
+  const sheet = workbook.Sheets[SHEETS.frequentWords];
+  if (!sheet) return undefined;
+  const rows = XLSX.utils.sheet_to_json<SheetRow>(sheet, { header: 1, defval: '', raw: true });
+  const headers = rows[0] ?? [];
+  const expectedHeaders = ['大項目', '中項目', '語', '出現問題数', '対象問題数'];
+  const indices = [0, 1, 3, 4, 5];
+  if (indices.some((index, i) => text(headers[index]) !== expectedHeaders[i])) {
+    throw new Error(`「${SHEETS.frequentWords}」シートの列が正しくありません。`);
+  }
+  const hasRate = text(headers[11]) === '出題割合';
+  if (!hasRate && (subject !== '必修' || text(headers[11]))) {
+    throw new Error(`「${SHEETS.frequentWords}」シートに出題割合（L列）がありません。`);
+  }
+  return rows.slice(1).filter((row) => row.some((value) => text(value))).map((row, index) => {
+    const major = text(row[0]);
+    const middle = text(row[1]);
+    const word = text(row[3]);
+    const questionCount = row[4];
+    const targetCount = row[5];
+    const rate = hasRate ? row[11] : Number(questionCount) / Number(targetCount);
+    if (!major || !middle || !word || typeof questionCount !== 'number'
+      || !Number.isInteger(questionCount) || questionCount < 0
+      || typeof targetCount !== 'number' || !Number.isInteger(targetCount) || targetCount <= 0
+      || questionCount > targetCount || typeof rate !== 'number' || !Number.isFinite(rate)
+      || rate < 0 || rate > 1) {
+      throw new Error(`「${SHEETS.frequentWords}」シートの${index + 2}行目を読み取れません。`);
+    }
+    return { major, middle, word, questionCount, targetCount, rate };
+  }).filter((entry) => entry.rate >= 0.2)
+    .sort((left, right) => right.rate - left.rate || left.word.localeCompare(right.word, 'ja')
+      || left.major.localeCompare(right.major, 'ja') || left.middle.localeCompare(right.middle, 'ja'));
 }
 
 export function parseExamTrendWorkbook(buffer: ArrayBuffer): ExamTrendWorkbook {
@@ -230,5 +295,6 @@ export function parseExamTrendWorkbook(buffer: ArrayBuffer): ExamTrendWorkbook {
     throw new Error('Excelの集計内容に不足があります。元の分析ブックを選択してください。');
   }
 
-  return { summary, topics, overallTrend, topicTrends, interpretationNote };
+  const frequentWords = parseFrequentWords(workbook, summary.subject);
+  return { summary, topics, overallTrend, topicTrends, interpretationNote, frequentWords };
 }

@@ -4,6 +4,8 @@ import { createClient } from '@supabase/supabase-js';
 import {
   isExamTrendLedger,
   isExamTrendMajorLedger,
+  isHighFrequencyWord,
+  judoRegionCategory,
   parseExamTrendWorkbook,
   resolveExamTrendWorkbook,
   summarizeTopicPeriod as summarizeLedgerTopicPeriod,
@@ -283,6 +285,63 @@ function TopicRow({
       <td>{topic.questionShare.toFixed(2)}%</td>
     </tr>
   );
+}
+
+function MiddleItemsTable({
+  majorName, middleItems, selectedMajor, selectedTopic, onSelect,
+}: {
+  majorName: string;
+  middleItems: RankedHierarchyTopic[];
+  selectedMajor: string;
+  selectedTopic: string;
+  onSelect: (major: string, middle: string) => void;
+}) {
+  return (
+    <div className="topic-table-scroll major-middle-table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">中項目</th>
+            <th scope="col">期間内出題数</th>
+            <th scope="col">出題回/対象回</th>
+            <th scope="col">全分類問題に占める割合</th>
+          </tr>
+        </thead>
+        <tbody>
+          {middleItems.map((middle) => {
+            const selected = middle.name === selectedTopic && majorName === selectedMajor;
+            return (
+              <tr className={selected ? 'selected-topic' : ''} key={middle.name}>
+                <th scope="row">
+                  <button type="button" className="topic-select" aria-pressed={selected}
+                    onClick={() => onSelect(majorName, middle.name)}>
+                    {middle.name}
+                  </button>
+                </th>
+                <td>{formatNumber(middle.questionCount)}</td>
+                <td>{middle.examAppearances}/{middle.examCount}回 ({middle.examRate.toFixed(1)}%)</td>
+                <td>{middle.questionShare.toFixed(2)}%</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function judoRegionGroups(major: RankedHierarchyMajor) {
+  const groups: Record<ReturnType<typeof judoRegionCategory>, RankedHierarchyTopic[]> = {
+    '骨折各論': [],
+    '脱臼各論': [],
+    '軟部組織損傷各論': [],
+    'その他': [],
+  };
+  major.middleItems.forEach((middle) => {
+    groups[judoRegionCategory(middle.name)].push(middle);
+  });
+  return Object.entries(groups).map(([name, items]) => ({ name, items }))
+    .filter((group) => group.items.length > 0);
 }
 
 export default function ExamTrendAnalysis() {
@@ -584,42 +643,6 @@ export default function ExamTrendAnalysis() {
             </div>
           </section>
 
-          <section className="trend-chart-panel panel">
-            <div className="section-heading chart-heading">
-              <div>
-                <p className="trend-eyebrow">YEAR-BY-YEAR TREND</p>
-                <h2>{selectedTopicLabel || '対象中項目全体'}の出題推移</h2>
-              </div>
-              <span className="chart-unit">問題数</span>
-            </div>
-            <TrendChart values={selectedTopicTrend} label={selectedTopicLabel || '対象中項目全体'} />
-            <p className="chart-caption">横軸は国家試験の回、縦軸は該当する問題数です。棒にカーソルを合わせると回ごとの数を確認できます。</p>
-          </section>
-
-          <section className="period-comparison panel">
-            <div className="section-heading">
-              <div>
-                <p className="trend-eyebrow">PERIOD COMPARISON</p>
-                <h2>{selectedTopicLabel}の期間別比較</h2>
-              </div>
-            </div>
-            <p className="table-hint">出題回率は1問以上出た試験回の割合、問題割合はその期間の科目全問題数に占める割合です。</p>
-            <div className="period-comparison-grid">
-              {selectedTopicPeriods.map(({ period, summary }) => (
-                <article
-                  className={`period-card ${period.id === 'postRevision' ? 'period-card-focus' : ''}`}
-                  key={period.id}
-                >
-                  <h3>{period.label}</h3>
-                  <strong className="period-question-count">{formatNumber(summary.questionCount)}<small>問</small></strong>
-                  <p>出題回 {summary.examAppearances}/{summary.examCount}回 · 出題回率 {summary.examRate.toFixed(1)}%</p>
-                  <p>科目全問題に占める割合 {summary.questionShare.toFixed(2)}%</p>
-                </article>
-              ))}
-            </div>
-            <p className="period-caveat">第28回以降は出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
-          </section>
-
           {activeHierarchy && !uploadedAnalysis ? (
           <section className="topic-panel panel">
             <div className="section-heading topic-heading">
@@ -649,7 +672,7 @@ export default function ExamTrendAnalysis() {
               ))}
             </div>
             <p className="table-hint">
-              {activePeriod.label}の大項目別出題数順です。大項目を開くと中項目が表示されます。中項目を選ぶと上の推移と期間比較が切り替わります。
+              {activePeriod.label}の大項目別出題数順です。大項目を開くと中項目が表示されます。中項目を選ぶと下の推移と期間比較が切り替わります。
             </p>
             <div className="major-item-list">
               {visibleMajors.map((major, index) => (
@@ -661,43 +684,18 @@ export default function ExamTrendAnalysis() {
                       ({major.examRate.toFixed(1)}%)
                     </span>
                   </summary>
-                  <div className="topic-table-scroll major-middle-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th scope="col">中項目</th>
-                          <th scope="col">期間内出題数</th>
-                          <th scope="col">出題回/対象回</th>
-                          <th scope="col">全分類問題に占める割合</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {major.middleItems.map((middle) => {
-                          const selected = middle.name === selectedTopic && major.name === selectedMajor;
-                          return (
-                            <tr className={selected ? 'selected-topic' : ''} key={`${major.name}::${middle.name}`}>
-                              <th scope="row">
-                                <button
-                                  type="button"
-                                  className="topic-select"
-                                  aria-pressed={selected}
-                                  onClick={() => {
-                                    setSelectedMajor(major.name);
-                                    setSelectedTopic(middle.name);
-                                  }}
-                                >
-                                  {middle.name}
-                                </button>
-                              </th>
-                              <td>{formatNumber(middle.questionCount)}</td>
-                              <td>{middle.examAppearances}/{middle.examCount}回 ({middle.examRate.toFixed(1)}%)</td>
-                              <td>{middle.questionShare.toFixed(2)}%</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  {selectedSubject === '柔道整復学' && ['上肢', '下肢', '頭部・体幹'].includes(major.name)
+                    ? judoRegionGroups(major).map((group) => (
+                      <details className="judo-subgroup" key={group.name} open={!!search}>
+                        <summary>{group.name}（{formatNumber(group.items.reduce((sum, item) => sum + item.questionCount, 0))}問）</summary>
+                        <MiddleItemsTable majorName={major.name} middleItems={group.items}
+                          selectedMajor={selectedMajor} selectedTopic={selectedTopic}
+                          onSelect={(nextMajor, nextTopic) => { setSelectedMajor(nextMajor); setSelectedTopic(nextTopic); }} />
+                      </details>
+                    ))
+                    : <MiddleItemsTable majorName={major.name} middleItems={major.middleItems}
+                      selectedMajor={selectedMajor} selectedTopic={selectedTopic}
+                      onSelect={(nextMajor, nextTopic) => { setSelectedMajor(nextMajor); setSelectedTopic(nextTopic); }} />}
                 </details>
               ))}
               {visibleMajors.length === 0 && <p className="empty-search">一致する大項目・中項目はありません。</p>}
@@ -735,7 +733,7 @@ export default function ExamTrendAnalysis() {
               ))}
             </div>
             <p className="table-hint">
-              {activePeriod.label}の出題数順です。中項目を選ぶと上の推移と期間比較が切り替わります。
+              {activePeriod.label}の出題数順です。中項目を選ぶと下の推移と期間比較が切り替わります。
             </p>
             <div className="topic-table-scroll">
               <table>
@@ -772,6 +770,70 @@ export default function ExamTrendAnalysis() {
             )}
           </section>
           )}
+
+          <section className="trend-chart-panel panel">
+            <div className="section-heading chart-heading">
+              <div>
+                <p className="trend-eyebrow">YEAR-BY-YEAR TREND</p>
+                <h2>{selectedTopicLabel || '対象中項目全体'}の出題推移</h2>
+              </div>
+              <span className="chart-unit">問題数</span>
+            </div>
+            <TrendChart values={selectedTopicTrend} label={selectedTopicLabel || '対象中項目全体'} />
+            <p className="chart-caption">横軸は国家試験の回、縦軸は該当する問題数です。棒にカーソルを合わせると回ごとの数を確認できます。</p>
+          </section>
+
+          <section className="period-comparison panel">
+            <div className="section-heading">
+              <div>
+                <p className="trend-eyebrow">PERIOD COMPARISON</p>
+                <h2>{selectedTopicLabel}の期間別比較</h2>
+              </div>
+            </div>
+            <p className="table-hint">出題回率は1問以上出た試験回の割合、問題割合はその期間の科目全問題数に占める割合です。</p>
+            <div className="period-comparison-grid">
+              {selectedTopicPeriods.map(({ period, summary }) => (
+                <article className={`period-card ${period.id === 'postRevision' ? 'period-card-focus' : ''}`} key={period.id}>
+                  <h3>{period.label}</h3>
+                  <strong className="period-question-count">{formatNumber(summary.questionCount)}<small>問</small></strong>
+                  <p>出題回 {summary.examAppearances}/{summary.examCount}回 · 出題回率 {summary.examRate.toFixed(1)}%</p>
+                  <p>科目全問題に占める割合 {summary.questionShare.toFixed(2)}%</p>
+                </article>
+              ))}
+            </div>
+            <p className="period-caveat">第28回以降は出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
+          </section>
+
+          <section className="frequent-words panel">
+            <div className="section-heading">
+              <div>
+                <p className="trend-eyebrow">FREQUENT TERMS</p>
+                <h2>頻出語</h2>
+              </div>
+            </div>
+            <p className="table-hint">分析帳簿の中項目別の対象問題における出題割合が20%以上の語を、割合順に表示します。40%を超える語は高頻出です。上の期間選択には連動しません。</p>
+            {analysis.frequentWords === undefined ? (
+              <p className="empty-search">頻出語データがありません。管理者に分析帳簿の更新を依頼してください。</p>
+            ) : analysis.frequentWords.length === 0 ? (
+              <p className="empty-search">出題割合が20%以上の頻出語はありません。</p>
+            ) : (
+              <div className="topic-table-scroll frequent-words-table">
+                <table>
+                  <thead><tr><th scope="col">頻出語</th><th scope="col">大項目 / 中項目（分析帳簿）</th><th scope="col">出現問題数 / 対象問題数</th><th scope="col">出題割合</th></tr></thead>
+                  <tbody>
+                    {[...analysis.frequentWords].sort((a, b) => b.rate - a.rate).map((entry, index) => (
+                      <tr className={isHighFrequencyWord(entry.rate) ? 'high-frequency' : ''} key={`${entry.major}::${entry.middle}::${entry.word}::${index}`}>
+                        <th scope="row">{entry.word} {isHighFrequencyWord(entry.rate) && <span className="high-frequency-badge">高頻出</span>}</th>
+                        <td>{entry.major} / {entry.middle}</td>
+                        <td>{formatNumber(entry.questionCount)} / {formatNumber(entry.targetCount)}問</td>
+                        <td>{(entry.rate * 100).toFixed(1)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
         </>
       ) : (
