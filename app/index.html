@@ -5816,6 +5816,8 @@
                 isQuestionCorrect
             }), [currentExam, nationalResults, mockExams, sourceMapping]);
             const [selectedStudentId, setSelectedStudentId] = useState(nationalResults[0]?.studentId || '');
+            const [weaknessSubject, setWeaknessSubject] = useState('all');
+            const [missSubject, setMissSubject] = useState('all');
 
             useEffect(() => {
                 if (!nationalResults.some(result => result.studentId === selectedStudentId)) {
@@ -5825,6 +5827,19 @@
 
             const selectedStudent = analysis.studentSummaries.find(student => student.studentId === selectedStudentId);
             const studentMisses = analysis.reverseLookup.filter(item => item.studentId === selectedStudentId);
+            const analysisSubjects = [...new Set([
+                ...subjectNames,
+                '必修',
+                ...analysis.weaknessByArea.map(area => area.subjectName),
+                ...analysis.reverseLookup.map(item => item.subjectName)
+            ])].sort((a, b) => a.localeCompare(b, 'ja'));
+            const filteredWeaknessByArea = analysis.weaknessByArea.filter(area =>
+                weaknessSubject === 'all' || area.subjectName === weaknessSubject
+            );
+            const filteredStudentMisses = studentMisses.filter(item =>
+                missSubject === 'all' || item.subjectName === missSubject
+            );
+            const hiddenExamComparisons = analysis.examComparisons.filter(item => item.studentHiddenExam);
             const individualSubjectNames = [...new Set([
                 ...Object.keys(selectedStudent?.nationalResult.subjects || {}),
                 ...(selectedStudent?.mockResults || []).flatMap(item => Object.keys(item.result?.subjects || {}))
@@ -5837,6 +5852,12 @@
             const passLabel = value => value === null ? '判定不可' : value ? '合格' : '不合格';
             const confusionLabel = confusion =>
                 `TP ${confusion.truePositive} / FP ${confusion.falsePositive} / FN ${confusion.falseNegative} / TN ${confusion.trueNegative}`;
+            const confusionGroups = [
+                { key: 'truePositive', label: 'TP', description: '模試予測は合格・国家試験も合格', background: '#e8f5e9', color: '#2e7d32' },
+                { key: 'falsePositive', label: 'FP', description: '模試予測は合格・国家試験は不合格', background: '#fff3e0', color: '#ef6c00' },
+                { key: 'falseNegative', label: 'FN', description: '模試予測は不合格・国家試験は合格', background: '#e3f2fd', color: '#1565c0' },
+                { key: 'trueNegative', label: 'TN', description: '模試予測も国家試験も不合格', background: '#f5f5f5', color: '#455a64' }
+            ];
 
             return (
                 <div style={{ minHeight: '100vh', background: '#f4f7fa' }}>
@@ -5855,8 +5876,8 @@
                                 合否の正式判定には必修50点・一般200点の満点が必要です。国家試験の問題範囲と登録データを確認してください。合否判定できない結果は精度集計から除外しています。
                             </div>
                         )}
-                        <section style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
-                            <h2 style={{ margin: '0 0 12px', color: '#263238', fontSize: '17px' }}>国家試験の結果</h2>
+                        <details open style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '12px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>国家試験の結果</summary>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
                                 <div><strong>判定対象者</strong><div style={{ marginTop: '5px', fontSize: '20px' }}>{analysis.participantCount}名</div></div>
                                 <div><strong>合格</strong><div style={{ marginTop: '5px', color: '#2e7d32', fontSize: '20px', fontWeight: '700' }}>{analysis.passCount}名</div></div>
@@ -5869,10 +5890,10 @@
                             <p style={{ margin: '6px 0 0', color: '#607d8b', fontSize: '12px' }}>
                                 問題データ: {analysis.questionCoverage.recorded}/{analysis.questionCoverage.total}問に解答記録、{analysis.questionCoverage.mapped}/{analysis.questionCoverage.total}問を大項目・中項目に照合
                             </p>
-                        </section>
+                        </details>
 
-                        <section style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
-                            <h2 style={{ margin: '0 0 5px', color: '#263238', fontSize: '17px' }}>模試ごとの推移・相関・合否予測精度</h2>
+                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>模試ごとの推移・相関・合否予測精度</summary>
                             <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>同一学籍番号で照合できる受験者のみを使用。模試の予測は必修80%以上かつ一般60%以上で判定します。</p>
                             {analysis.examComparisons.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>国家試験より前に登録された模擬試験がありません。</p>
@@ -5896,6 +5917,30 @@
                                             </tr>
                                         ))}</tbody>
                                     </table>
+                                    <details style={{ marginTop: '12px', background: '#f8fafb', borderRadius: '6px', padding: '10px' }}>
+                                        <summary style={{ cursor: 'pointer', color: '#37474f', fontWeight: '600' }}>合否予測の判定区分と学生一覧</summary>
+                                        <p style={{ margin: '8px 0', color: '#607d8b', fontSize: '12px', lineHeight: 1.6 }}>
+                                            模試を「合格予測／不合格予測」、国家試験の判定を「実際の合格／不合格」とした分類です。TPは合格を的中、FPは合格と誤予測、FNは不合格と誤予測、TNは不合格を的中した人数を表します。
+                                        </p>
+                                        {analysis.examComparisons.map((item, index) => (
+                                            <details key={`confusion-students-${index}`} style={{ marginBottom: '8px' }}>
+                                                <summary style={{ cursor: 'pointer', color: '#1565c0' }}>{item.examName}（{item.predictionCount}名）</summary>
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '8px' }}>
+                                                    {confusionGroups.map(group => (
+                                                        <div key={group.key} style={{ minHeight: '90px', padding: '10px', border: '1px solid #dce3e8', borderRadius: '6px', background: group.background }}>
+                                                            <strong style={{ color: group.color }}>{group.label}</strong>
+                                                            <div style={{ margin: '3px 0 7px', fontSize: '11px', color: '#455a64' }}>{group.description}</div>
+                                                            {item.confusionStudents[group.key].length === 0
+                                                                ? <span style={{ color: '#78909c', fontSize: '12px' }}>該当者なし</span>
+                                                                : item.confusionStudents[group.key].map(student => (
+                                                                    <div key={student.studentId} style={{ fontSize: '12px' }}>{student.studentId}　{student.studentName}</div>
+                                                                ))}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </details>
+                                        ))}
+                                    </details>
                                     {analysis.examComparisons.map((item, index) => (
                                         <details key={`subject-correlation-${index}`} style={{ marginTop: '8px', fontSize: '13px' }}>
                                             <summary style={{ cursor: 'pointer', color: '#1565c0' }}>{item.examName}の科目別得点推移・相関</summary>
@@ -5909,20 +5954,78 @@
                                     ))}
                                 </div>
                             )}
-                        </section>
+                        </details>
 
-                        <section style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
-                            <h2 style={{ margin: '0 0 5px', color: '#263238', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</h2>
+                        {hiddenExamComparisons.length > 0 && (
+                            <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                                <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>学生に非公開の試験との散布図・回帰誤差</summary>
+                                <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>
+                                    模試得点率を横軸、国家試験得点率を縦軸に表示します。MAE/RMSEは1人ずつ除外して回帰した検証誤差（パーセントポイント）、順位相関はSpearmanのρです。
+                                </p>
+                                {hiddenExamComparisons.map((exam, index) => {
+                                    const plot = { left: 48, right: 400, top: 16, bottom: 244 };
+                                    const plotX = value => plot.left + Math.max(0, Math.min(100, value)) / 100 * (plot.right - plot.left);
+                                    const plotY = value => plot.bottom - Math.max(0, Math.min(100, value)) / 100 * (plot.bottom - plot.top);
+                                    const regressionY = value => plotY((exam.regression.slope || 0) * value + (exam.regression.intercept || 0));
+                                    return (
+                                        <details key={`hidden-exam-scatter-${index}`} style={{ marginBottom: '8px' }}>
+                                            <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>{exam.examName}（{exam.scatterPairs.length}名）</summary>
+                                            <p style={{ margin: '8px 0', color: '#455a64', fontSize: '13px' }}>
+                                                LOOCV MAE: {exam.regression.mae === null ? '—' : `${exam.regression.mae} pt`} ・ RMSE: {exam.regression.rmse === null ? '—' : `${exam.regression.rmse} pt`}（{exam.regression.errorCount}名分） ・ Spearman ρ: {correlation(exam.rankCorrelation)}
+                                            </p>
+                                            {exam.scatterPairs.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>両方の試験を受験した学生がいません。</p> : (
+                                                <svg viewBox="0 0 420 285" role="img" aria-label={`${exam.examName}と国家試験の得点率散布図`} style={{ width: 'min(100%, 560px)', height: 'auto', display: 'block' }}>
+                                                    <defs><clipPath id={`hidden-exam-plot-${index}`}><rect x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} /></clipPath></defs>
+                                                    {[0, 25, 50, 75, 100].map(tick => (
+                                                        <g key={tick}>
+                                                            <line x1={plot.left} x2={plot.right} y1={plotY(tick)} y2={plotY(tick)} stroke="#e0e6ea" />
+                                                            <line x1={plotX(tick)} x2={plotX(tick)} y1={plot.top} y2={plot.bottom} stroke="#e0e6ea" />
+                                                            <text x={plot.left - 8} y={plotY(tick) + 4} textAnchor="end" fontSize="10" fill="#607d8b">{tick}</text>
+                                                            <text x={plotX(tick)} y={plot.bottom + 16} textAnchor="middle" fontSize="10" fill="#607d8b">{tick}</text>
+                                                        </g>
+                                                    ))}
+                                                    <line x1={plot.left} x2={plot.left} y1={plot.top} y2={plot.bottom} stroke="#546e7a" />
+                                                    <line x1={plot.left} x2={plot.right} y1={plot.bottom} y2={plot.bottom} stroke="#546e7a" />
+                                                    {exam.regression.slope !== null && (
+                                                        <line x1={plot.left} y1={regressionY(0)} x2={plot.right} y2={regressionY(100)} stroke="#ef6c00" strokeWidth="2" clipPath={`url(#hidden-exam-plot-${index})`} />
+                                                    )}
+                                                    <g clipPath={`url(#hidden-exam-plot-${index})`}>
+                                                        {exam.scatterPairs.map(pair => (
+                                                            <circle key={pair.studentId} cx={plotX(pair.x)} cy={plotY(pair.y)} r="4" fill="#1976d2" fillOpacity="0.75">
+                                                                <title>{pair.studentName}（{pair.studentId}）: 模試 {pair.x}%、国家試験 {pair.y}%</title>
+                                                            </circle>
+                                                        ))}
+                                                    </g>
+                                                    <text x={(plot.left + plot.right) / 2} y="278" textAnchor="middle" fontSize="11" fill="#37474f">非公開試験 得点率（%）</text>
+                                                    <text x="12" y={(plot.top + plot.bottom) / 2} textAnchor="middle" fontSize="11" fill="#37474f" transform={`rotate(-90 12 ${(plot.top + plot.bottom) / 2})`}>国家試験 得点率（%）</text>
+                                                </svg>
+                                            )}
+                                        </details>
+                                    );
+                                })}
+                            </details>
+                        )}
+
+                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</summary>
                             <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>国家試験で失点した領域に対して、過去の模試で同じ領域の問題も誤答していれば「弱点一致」、すべて正答なら「模試では正答・国試で失点」とします。</p>
                             {analysis.weaknessByArea.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>出典マッピングと解答記録の両方がある失点データはありません。</p>
                             ) : (
-                                <div style={{ overflowX: 'auto' }}>
+                                <>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', fontSize: '13px' }}>
+                                        科目
+                                        <select value={weaknessSubject} onChange={event => setWeaknessSubject(event.target.value)} style={{ padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                            <option value="all">全科目</option>
+                                            {analysisSubjects.map(subjectName => <option key={subjectName} value={subjectName}>{subjectName}</option>)}
+                                        </select>
+                                    </label>
+                                    {filteredWeaknessByArea.length === 0 ? <p style={{ color: '#607d8b' }}>選択した科目に該当する失点領域はありません。</p> : <div style={{ overflowX: 'auto' }}>
                                     <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', fontSize: '13px' }}>
                                         <thead><tr style={{ background: '#f3e5f5' }}>
                                             {['科目', '大項目 ＞ 中項目', '国試失点件数', '弱点一致', '模試では正答', '過去模試の誤答'].map(label => <th key={label} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
                                         </tr></thead>
-                                        <tbody>{analysis.weaknessByArea.map(area => (
+                                        <tbody>{filteredWeaknessByArea.map(area => (
                                             <tr key={area.key}>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.displayName}</td>
@@ -5933,49 +6036,39 @@
                                             </tr>
                                         ))}</tbody>
                                     </table>
-                                </div>
+                                    </div>}
+                                </>
                             )}
-                        </section>
+                        </details>
 
-                        <section style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
-                            <h2 style={{ margin: '0 0 5px', color: '#263238', fontSize: '17px' }}>問題構成の比較</h2>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>大項目・中項目に分類できた問題数を、国家試験と各模試で比較します。</p>
+                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>科目別の出題領域</summary>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>問題数ではなく、国家試験と各模試で出題された大項目・中項目を科目ごとに一覧で比較します。</p>
                             {analysis.examComparisons.length === 0 ? <p style={{ color: '#607d8b' }}>比較する模擬試験がありません。</p> : analysis.examComparisons.map((exam, examIndex) => (
                                 <details key={`composition-${examIndex}`} style={{ marginBottom: '8px' }}>
                                     <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>{exam.examName}</summary>
                                     <div style={{ overflowX: 'auto', marginTop: '8px' }}>
-                                            <table style={{ width: '100%', minWidth: '420px', borderCollapse: 'collapse', fontSize: '12px', marginBottom: '12px' }}>
-                                                <thead><tr style={{ background: '#eaf2f8' }}>
-                                                    {['科目', '国家試験の問題数', '模擬試験の問題数'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}
-                                                </tr></thead>
-                                                <tbody>{exam.subjectComposition.map(subject => (
-                                                    <tr key={subject.subjectName}>
-                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{subject.subjectName}</td>
-                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{subject.nationalQuestionCount}</td>
-                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{subject.mockQuestionCount}</td>
-                                                    </tr>
-                                                ))}</tbody>
-                                            </table>
                                             {exam.composition.length === 0 ? <p style={{ color: '#607d8b' }}>共通の大項目・中項目に分類できる問題がありません。</p> : <table style={{ width: '100%', minWidth: '620px', borderCollapse: 'collapse', fontSize: '12px' }}>
                                                 <thead><tr style={{ background: '#e8f5e9' }}>
-                                                    {['科目', '領域', '国家試験', '模擬試験'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #dce8df' }}>{label}</th>)}
+                                                    {['科目', '大項目', '中項目', '国家試験', '模擬試験'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #dce8df' }}>{label}</th>)}
                                                 </tr></thead>
                                                 <tbody>{exam.composition.map(area => (
                                                     <tr key={area.key}>
                                                         <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.subjectName}</td>
-                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.displayName}</td>
-                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.nationalQuestionCount}</td>
-                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.mockQuestionCount}</td>
+                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.majorName}</td>
+                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.middleName || '—'}</td>
+                                                        <td title={area.nationalQuestionCount > 0 ? `${area.nationalQuestionCount}問` : '出題なし'} style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #edf2ee' }}>{area.nationalQuestionCount > 0 ? '○' : '—'}</td>
+                                                        <td title={area.mockQuestionCount > 0 ? `${area.mockQuestionCount}問` : '出題なし'} style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #edf2ee' }}>{area.mockQuestionCount > 0 ? '○' : '—'}</td>
                                                     </tr>
                                                 ))}</tbody>
                                             </table>}
                                     </div>
                                 </details>
                             ))}
-                        </section>
+                        </details>
 
-                        <section style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
-                            <h2 style={{ margin: '0 0 10px', color: '#263238', fontSize: '17px' }}>個人の推移・国家試験失点の逆引き</h2>
+                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>個人の推移・国家試験失点の逆引き</summary>
                             {analysis.studentSummaries.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>必修50点・一般200点の合否判定に必要なデータがありません。</p>
                             ) : <>
@@ -5988,8 +6081,10 @@
                                 {selectedStudent && <p style={{ margin: '0 0 10px', color: '#455a64', fontSize: '13px' }}>
                                     国試実績: 必修 {selectedStudent.passStatus.requiredScore}/50、一般 {selectedStudent.passStatus.generalScore}/200、<strong>{passLabel(selectedStudent.passStatus.passed)}</strong> ・ 模試合否予測の的中率: {percent(selectedStudent.predictionAccuracy)}
                                 </p>}
-                                <p style={{ margin: '0 0 8px', color: '#607d8b', fontSize: '12px' }}>総合・必修・一般に加え、科目別の得点率推移を表示します。</p>
-                                <div style={{ overflowX: 'auto' }}>
+                                <details style={{ marginTop: '10px' }}>
+                                    <summary style={{ cursor: 'pointer', color: '#37474f', fontWeight: '600' }}>総合・科目別得点率の推移</summary>
+                                    <p style={{ margin: '8px 0', color: '#607d8b', fontSize: '12px' }}>総合・必修・一般に加え、科目別の得点率推移を表示します。</p>
+                                    <div style={{ overflowX: 'auto' }}>
                                     <table style={{ width: '100%', minWidth: `${760 + individualSubjectNames.length * 110}px`, borderCollapse: 'collapse', fontSize: '12px' }}>
                                         <thead><tr style={{ background: '#eaf2f8' }}>
                                             {['試験', '総合得点率', '必修', '一般', ...individualSubjectNames, '模試の合否予測', '国試結果との整合'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}
@@ -6017,17 +6112,30 @@
                                             </tr>}
                                         </tbody>
                                     </table>
-                                </div>
-                                <h3 style={{ margin: '18px 0 8px', color: '#37474f', fontSize: '15px' }}>国家試験で失点した問題</h3>
+                                    </div>
+                                </details>
+                                <details style={{ marginTop: '10px' }}>
+                                    <summary style={{ cursor: 'pointer', color: '#37474f', fontWeight: '600' }}>国家試験で失点した問題（{filteredStudentMisses.length}件）</summary>
+                                    {studentMisses.length > 0 && (
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '10px 0', fontSize: '13px' }}>
+                                            科目
+                                            <select value={missSubject} onChange={event => setMissSubject(event.target.value)} style={{ padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                <option value="all">全科目</option>
+                                                {analysisSubjects.map(subjectName => <option key={subjectName} value={subjectName}>{subjectName}</option>)}
+                                            </select>
+                                        </label>
+                                    )}
                                 {studentMisses.length === 0 ? (
                                     <p style={{ color: '#607d8b', fontSize: '13px' }}>出典マッピングと問題別解答が確認できる失点問題はありません。</p>
+                                ) : filteredStudentMisses.length === 0 ? (
+                                    <p style={{ color: '#607d8b', fontSize: '13px' }}>選択した科目に確認できる失点問題はありません。</p>
                                 ) : (
                                     <div style={{ overflowX: 'auto' }}>
                                         <table style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '12px' }}>
                                             <thead><tr style={{ background: '#fff3e0' }}>
                                                 {['国試問題', '科目', '大項目 ＞ 中項目', '過去模試での理解度', '同領域の模試問題'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #f0dfc8' }}>{label}</th>)}
                                             </tr></thead>
-                                            <tbody>{studentMisses.map(item => (
+                                            <tbody>{filteredStudentMisses.map(item => (
                                                 <tr key={`${item.nationalQuestionNumber}-${item.area.key}`}>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.nationalQuestionNumber}</td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.subjectName}</td>
@@ -6043,8 +6151,9 @@
                                         </table>
                                     </div>
                                 )}
+                                </details>
                             </>}
-                        </section>
+                        </details>
                     </main>
                 </div>
             );

@@ -97,4 +97,43 @@ assert.equal(analysis.examComparisons[0].subjectComposition[0].mockQuestionCount
 assert.equal(analysis.examComparisons[0].subjectRates[0].mockMeanScoreRate, 70);
 assert.equal(analysis.examComparisons[0].subjectRates[0].nationalMeanScoreRate, 60);
 assert.equal(analysis.examComparisons[0].subjectRates[0].correlation, 1);
+
+const hiddenExam = {
+  examName: '卒業判定試験',
+  hideCorrectAnswer: true,
+  questionLayout: [],
+  questionOverrides: {}
+};
+const hiddenResults = [
+  makeResult('tp', 40, 120),
+  makeResult('fp', 39, 130),
+  makeResult('fn', 40, 130),
+  makeResult('tn', 39, 100)
+];
+const hiddenMockResults = [
+  makeResult('tp', 40, 120),
+  makeResult('fp', 40, 120),
+  makeResult('fn', 39, 100),
+  makeResult('tn', 35, 100)
+];
+const hiddenAnalysis = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: hiddenResults,
+  mockExams: [{ exam: hiddenExam, results: hiddenMockResults }],
+  sourceMapping,
+  getSourceMappingValue,
+  resolveAnalysisArea,
+  isQuestionCorrect
+});
+const hiddenComparison = hiddenAnalysis.examComparisons[0];
+assert.equal(hiddenComparison.studentHiddenExam, true);
+assert.deepEqual(
+  Object.fromEntries(Object.entries(hiddenComparison.confusionStudents).map(([key, students]) => [key, students.map(student => student.studentId)])),
+  { truePositive: ['tp'], falsePositive: ['fp'], falseNegative: ['fn'], trueNegative: ['tn'] }
+);
+assert.equal(hiddenComparison.scatterPairs.length, 4);
+assert.equal(Number.isFinite(hiddenComparison.regression.mae), true);
+assert.equal(Number.isFinite(hiddenComparison.regression.rmse), true);
+assert.equal(hiddenComparison.regression.errorCount, 4);
+assert.equal(Number.isFinite(hiddenComparison.rankCorrelation), true);
 console.log('National exam cohort-analysis checks passed.');

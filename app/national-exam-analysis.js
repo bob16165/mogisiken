@@ -157,6 +157,65 @@
         return Math.round(numerator / Math.sqrt(xVariance * yVariance) * 1000) / 1000;
     }
 
+    function rankValues(values) {
+        const sorted = values.map((value, index) => ({ value, index }))
+            .sort((a, b) => a.value - b.value);
+        const ranks = new Array(values.length);
+        for (let start = 0; start < sorted.length;) {
+            let end = start + 1;
+            while (end < sorted.length && sorted[end].value === sorted[start].value) end++;
+            const averageRank = ((start + 1) + end) / 2;
+            for (let index = start; index < end; index++) {
+                ranks[sorted[index].index] = averageRank;
+            }
+            start = end;
+        }
+        return ranks;
+    }
+
+    function spearmanCorrelation(pairs) {
+        if (pairs.length < 2) return null;
+        const xRanks = rankValues(pairs.map(pair => pair.x));
+        const yRanks = rankValues(pairs.map(pair => pair.y));
+        return pearsonCorrelation(pairs.map((pair, index) => ({
+            x: xRanks[index],
+            y: yRanks[index]
+        })));
+    }
+
+    function fitLinearRegression(pairs) {
+        if (pairs.length < 2) return null;
+        const xMean = pairs.reduce((sum, pair) => sum + pair.x, 0) / pairs.length;
+        const yMean = pairs.reduce((sum, pair) => sum + pair.y, 0) / pairs.length;
+        const xVariance = pairs.reduce((sum, pair) => sum + (pair.x - xMean) ** 2, 0);
+        if (xVariance === 0) return null;
+        const covariance = pairs.reduce((sum, pair) => sum + (pair.x - xMean) * (pair.y - yMean), 0);
+        const slope = covariance / xVariance;
+        return { slope, intercept: yMean - slope * xMean };
+    }
+
+    function getRegressionSummary(pairs) {
+        const model = fitLinearRegression(pairs);
+        const validationErrors = pairs.flatMap((pair, index) => {
+            const trainingPairs = pairs.filter((_, trainingIndex) => trainingIndex !== index);
+            const validationModel = fitLinearRegression(trainingPairs);
+            return validationModel
+                ? [pair.y - (validationModel.slope * pair.x + validationModel.intercept)]
+                : [];
+        });
+        return {
+            slope: model?.slope ?? null,
+            intercept: model?.intercept ?? null,
+            errorCount: validationErrors.length,
+            mae: validationErrors.length > 0
+                ? Math.round(validationErrors.reduce((sum, error) => sum + Math.abs(error), 0) / validationErrors.length * 100) / 100
+                : null,
+            rmse: validationErrors.length > 0
+                ? Math.round(Math.sqrt(validationErrors.reduce((sum, error) => sum + error ** 2, 0) / validationErrors.length) * 100) / 100
+                : null
+        };
+    }
+
     function buildComposition(context) {
         const areas = new Map();
         const subjects = new Map();
@@ -343,11 +402,21 @@
             });
             const predictionPairs = pairs.filter(pair => pair.mockPrediction !== null);
             const correctPredictions = predictionPairs.filter(pair => pair.mockPrediction === pair.passStatus.passed).length;
+            const confusionStudents = {
+                truePositive: [],
+                falsePositive: [],
+                falseNegative: [],
+                trueNegative: []
+            };
             const confusion = predictionPairs.reduce((summary, pair) => {
                 const key = pair.mockPrediction
                     ? pair.passStatus.passed ? 'truePositive' : 'falsePositive'
                     : pair.passStatus.passed ? 'falseNegative' : 'trueNegative';
                 summary[key]++;
+                confusionStudents[key].push({
+                    studentId: pair.nationalResult.studentId,
+                    studentName: pair.nationalResult.studentName || String(pair.nationalResult.studentId)
+                });
                 return summary;
             }, { truePositive: 0, falsePositive: 0, falseNegative: 0, trueNegative: 0 });
             const subjectNames = [...new Set(pairs.flatMap(pair => [
@@ -375,6 +444,12 @@
                 x: getScoreRate(pair.mockResult, 'total'),
                 y: pair.passStatus.passed ? 1 : 0
             })).filter(pair => Number.isFinite(pair.x));
+            const scatterPairs = pairs.map(pair => ({
+                studentId: pair.nationalResult.studentId,
+                studentName: pair.nationalResult.studentName || String(pair.nationalResult.studentId),
+                x: pair.totalCorrelation[0],
+                y: pair.totalCorrelation[1]
+            })).filter(pair => Number.isFinite(pair.x) && Number.isFinite(pair.y));
             const composition = buildComposition(context);
             const nationalComposition = buildComposition(nationalContext);
             const subjectCompositionByName = new Map(nationalComposition.subjectCounts.map(subject => [subject.subjectName, {
@@ -427,8 +502,13 @@
                 predictionAccuracy: predictionPairs.length > 0
                     ? Math.round(correctPredictions / predictionPairs.length * 100)
                     : null,
+                studentHiddenExam: !!context.exam.hideCorrectAnswer,
                 confusion,
+                confusionStudents,
                 subjectRates,
+                scatterPairs,
+                regression: getRegressionSummary(scatterPairs),
+                rankCorrelation: spearmanCorrelation(scatterPairs.map(pair => ({ x: pair.x, y: pair.y }))),
                 subjectComposition: [...subjectCompositionByName.values()].sort((a, b) =>
                     a.subjectName.localeCompare(b.subjectName, 'ja')
                 ),
