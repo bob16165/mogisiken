@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build && node scripts/sync-exam-trend-static-assets.mjs && node scripts/sync-past-question-static-assets.mjs && npm run build:qual",
     "preview": "vite preview",
+    "test:national-exam-analysis": "node scripts/test-national-exam-analysis.mjs",
     "test:security": "node scripts/security-access-test.mjs",
     "test:backup-restore": "sh scripts/run-backup-restore-test.sh",
     "build:qual": "vite build --config vite.qual.config.ts"
