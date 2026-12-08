@@ -1121,7 +1121,7 @@
             };
         }
 
-        function buildTeacherReviewAnalysis(allResults, sourceMapping) {
+        function buildTeacherReviewAnalysis(allResults, sourceMapping, areaLimit = 3, includeAllRemedialAreas = false) {
             const subjects = ['必修', ...subjectNames];
             const { sortedResults, lowAchievementCount, lectureResults, remedialResults } =
                 getTeacherReviewTargetGroups(allResults);
@@ -1179,7 +1179,7 @@
                                 ? Math.round(area.discriminationTotal / area.discriminationCount * 1000) / 1000
                                 : null
                         }))
-                        .filter(area => !remedialOnly
+                        .filter(area => !remedialOnly || includeAllRemedialAreas
                             || (area.averageDiscrimination !== null
                                 && area.averageDiscrimination >= 0.2));
                     const areasByMajor = new Map();
@@ -1236,7 +1236,7 @@
                                     || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101)
                                 : b.incorrectCount - a.incorrectCount
                                     || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101))
-                            .slice(0, 3)
+                            .slice(0, areaLimit)
                     };
                 }).filter(item => !remedialOnly || item.areas.length > 0 || subjects.includes(item.subjectName));
             };
@@ -1296,13 +1296,164 @@
             };
         }
 
-        function TeacherExamReview({ allResults, sourceMapping, isDemoAccount = false }) {
-            const analysis = buildTeacherReviewAnalysis(allResults, sourceMapping);
+        function buildTeacherReviewAnalysisAcrossExams(examResultGroups, sourceMapping) {
+            if (examResultGroups.length === 0) return null;
+            const analyses = examResultGroups.map(group => ({
+                ...group,
+                analysis: buildTeacherReviewAnalysis(group.results, sourceMapping, Infinity, true)
+            }));
+            const allResults = analyses.flatMap(group => group.results);
+            const averageRate = allResults.length > 0
+                ? Math.round(allResults.reduce((sum, result) => sum + (result.totalStats?.scoreRate || 0), 0) / allResults.length * 10) / 10
+                : 0;
+            const sortedResults = [...allResults].sort((a, b) => b.totalScore - a.totalScore);
+            const averageScore = allResults.length > 0
+                ? Math.round(allResults.reduce((sum, result) => sum + result.totalScore, 0) / allResults.length * 10) / 10
+                : 0;
+            const uniqueStudentCount = new Set(allResults.map(result => result.studentId)).size;
+
+            const aggregateAreas = (field, compareAreas, remedialOnly = false) => {
+                const bySubject = new Map();
+                const addArea = (areasBySource, area) => {
+                    if (!areasBySource.has(area.source)) {
+                        areasBySource.set(area.source, {
+                            ...area,
+                            questionCount: 0,
+                            correctCount: 0,
+                            incorrectCount: 0,
+                            responseCount: 0,
+                            discriminationTotal: 0,
+                            discriminationCount: 0,
+                            middleItems: []
+                        });
+                    }
+                    const target = areasBySource.get(area.source);
+                    target.questionCount += area.questionCount;
+                    target.correctCount += area.correctCount;
+                    target.incorrectCount += area.incorrectCount;
+                    target.responseCount += area.responseCount;
+                    target.discriminationTotal += area.discriminationTotal;
+                    target.discriminationCount += area.discriminationCount;
+                    target.questionNumbers = [...(target.questionNumbers || []), ...(area.questionNumbers || [])];
+                    if (area.middleItems) {
+                        const middleItems = new Map(target.middleItems.map(item => [item.source, item]));
+                        area.middleItems.forEach(item => addArea(middleItems, item));
+                        target.middleItems = [...middleItems.values()];
+                    }
+                };
+                analyses.forEach(({ analysis }) => {
+                    analysis[field].forEach(subjectGroup => {
+                        if (!bySubject.has(subjectGroup.subjectName)) bySubject.set(subjectGroup.subjectName, new Map());
+                        const areas = bySubject.get(subjectGroup.subjectName);
+                        subjectGroup.areas.forEach(area => addArea(areas, area));
+                    });
+                });
+
+                const subjects = ['必修', ...subjectNames];
+                return subjects.map(subjectName => {
+                    const areas = [...(bySubject.get(subjectName)?.values() || [])]
+                        .map(area => {
+                            area.averageCorrectRate = area.responseCount > 0
+                                ? Math.round(area.correctCount / area.responseCount * 100)
+                                : null;
+                            area.averageDiscrimination = area.discriminationCount > 0
+                                ? Math.round(area.discriminationTotal / area.discriminationCount * 1000) / 1000
+                                : null;
+                            area.middleItems = area.middleItems.map(item => ({
+                                ...item,
+                                averageCorrectRate: item.responseCount > 0
+                                    ? Math.round(item.correctCount / item.responseCount * 100)
+                                    : null,
+                                averageDiscrimination: item.discriminationCount > 0
+                                    ? Math.round(item.discriminationTotal / item.discriminationCount * 1000) / 1000
+                                    : null
+                            })).sort(compareAreas);
+                            return area;
+                        })
+                        .filter(area => !remedialOnly
+                            || (area.averageDiscrimination !== null && area.averageDiscrimination >= 0.2))
+                        .sort(compareAreas)
+                        .slice(0, 3);
+                    return { subjectName, areas };
+                }).filter(item => !remedialOnly || item.areas.length > 0 || subjects.includes(item.subjectName));
+            };
+
+            const compareLectureAreas = (a, b) =>
+                b.incorrectCount - a.incorrectCount
+                    || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101);
+            const compareRemedialAreas = (a, b) =>
+                (b.averageDiscrimination ?? -1) - (a.averageDiscrimination ?? -1)
+                    || (a.averageCorrectRate ?? 101) - (b.averageCorrectRate ?? 101);
+            const remedialDiscriminationQuestions = analyses.flatMap(({ exam, key, analysis }) =>
+                analysis.remedialDiscriminationQuestions.map(subjectGroup => ({
+                    ...subjectGroup,
+                    questions: subjectGroup.questions.map(question => ({
+                        ...question,
+                        examName: exam.examName,
+                        examKey: key
+                    }))
+                }))
+            ).reduce((combined, subjectGroup) => {
+                const existing = combined.find(item => item.subjectName === subjectGroup.subjectName);
+                if (existing) existing.questions.push(...subjectGroup.questions);
+                else combined.push(subjectGroup);
+                return combined;
+            }, []);
+
+            return {
+                averageScore,
+                averageRate,
+                highestScore: sortedResults[0]?.totalScore || 0,
+                lowestScore: sortedResults[sortedResults.length - 1]?.totalScore || 0,
+                uniqueStudentCount,
+                attemptCount: allResults.length,
+                lowAchievementCount: analyses.reduce((sum, group) => sum + group.analysis.lowAchievementCount, 0),
+                lectureStudentCount: analyses.reduce((sum, group) => sum + group.analysis.lectureStudentCount, 0),
+                lectureAreas: aggregateAreas('lectureAreas', compareLectureAreas),
+                remedialAreas: aggregateAreas('remedialAreas', compareRemedialAreas, true),
+                remedialDiscriminationQuestions
+            };
+        }
+
+        function TeacherExamReview({ allResults, allExams, currentExamIndex, sourceMapping, isDemoAccount = false }) {
+            const availableExams = React.useMemo(() => (allExams || []).map((exam, index) => ({
+                key: exam.id || `${exam.examName}-${index}`,
+                exam,
+                results: index === currentExamIndex
+                    ? allResults
+                    : generateExamResults(exam.students || [], exam.questionLayout, exam.questionOverrides)
+            })), [allExams, allResults, currentExamIndex]);
+            const currentExamKey = availableExams[currentExamIndex]?.key;
+            const [selectedExamKeys, setSelectedExamKeys] = React.useState(() => new Set(currentExamKey ? [currentExamKey] : []));
+            const selectedExams = React.useMemo(
+                () => availableExams.filter(item => selectedExamKeys.has(item.key)),
+                [availableExams, selectedExamKeys]
+            );
+            const analysis = React.useMemo(
+                () => buildTeacherReviewAnalysisAcrossExams(selectedExams, sourceMapping),
+                [selectedExams, sourceMapping]
+            );
+            const isAggregated = selectedExams.length > 1;
+
+            React.useEffect(() => {
+                const validKeys = new Set(availableExams.map(item => item.key));
+                setSelectedExamKeys(current => {
+                    const retained = new Set([...current].filter(key => validKeys.has(key)));
+                    return retained.size > 1 || !currentExamKey ? retained : new Set([currentExamKey]);
+                });
+            }, [availableExams, currentExamKey]);
+
+            const toggleExam = (key) => setSelectedExamKeys(current => {
+                const next = new Set(current);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                return next;
+            });
 
             const renderAreaMetrics = (area, showDiscrimination) => (
                 <>
                     <span style={{ marginLeft: '8px', fontSize: '12px', color: '#546e7a' }}>
-                        出題数 {area.questionCount}問
+                        {isAggregated ? '延べ出題数' : '出題数'} {area.questionCount}問
                     </span>
                     {!showDiscrimination && (
                         <span style={{ marginLeft: '8px', fontSize: '12px', color: '#c62828' }}>
@@ -1369,9 +1520,10 @@
                         <h4 style={{ margin: '0 0 6px 0', color: '#263238' }}>{group.subjectName}</h4>
                         <ol style={{ margin: 0, paddingLeft: '24px' }}>
                             {group.questions.map(question => (
-                                <li key={`${group.subjectName}-${question.questionNumber}-${question.source}`} style={{ padding: '4px 0', color: '#37474f' }}>
+                                <li key={`${group.subjectName}-${question.examKey || ''}-${question.questionNumber}-${question.source}`} style={{ padding: '4px 0', color: '#37474f' }}>
                                     <strong>問題 {question.questionNumber}</strong>
                                     <span style={{ marginLeft: '8px' }}>{question.displaySource}</span>
+                                    {isAggregated && <span style={{ marginLeft: '8px', fontSize: '12px', color: '#546e7a' }}>{question.examName}</span>}
                                     <span style={{ marginLeft: '8px', fontSize: '12px', color: '#6a1b9a', fontWeight: '600' }}>
                                         識別係数 r={question.correlWithTotal.toFixed(3)}
                                     </span>
@@ -1388,23 +1540,57 @@
             return (
                 <section style={{ marginTop: '30px', paddingTop: '24px', borderTop: '3px solid #1976d2' }}>
                     <h2 style={{ margin: '0 0 15px 0', color: '#263238' }}>受験者全体の総評・復習ポイント</h2>
+                    <div style={{ marginBottom: '15px', padding: '15px', background: '#f5f7fa', border: '1px solid #dce2e8', borderRadius: '8px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                            <div>
+                                <strong>総評に含める試験</strong>
+                                <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#546e7a' }}>夏期・冬期・国試直前講習など、まとめたい期間の試験を複数選択できます。</p>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px' }}>
+                                <span>{selectedExams.length} / {availableExams.length} 試験選択</span>
+                                <button type="button" onClick={() => setSelectedExamKeys(new Set(availableExams.map(item => item.key)))} style={{ border: 0, background: 'transparent', color: '#1565c0', fontWeight: '600', cursor: 'pointer' }}>すべて選択</button>
+                                <button type="button" onClick={() => setSelectedExamKeys(new Set())} style={{ border: 0, background: 'transparent', color: '#546e7a', cursor: 'pointer' }}>解除</button>
+                            </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', maxHeight: '190px', overflowY: 'auto' }}>
+                            {availableExams.map(({ exam, key }) => {
+                                const checked = selectedExamKeys.has(key);
+                                return <label key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: '9px', padding: '10px 11px', border: `1px solid ${checked ? '#90caf9' : '#e4eaee'}`, borderRadius: '7px', background: checked ? '#f1f8ff' : 'white', cursor: 'pointer' }}>
+                                    <input type="checkbox" checked={checked} onChange={() => toggleExam(key)} style={{ marginTop: '2px', accentColor: '#1976d2' }} />
+                                    <span style={{ minWidth: 0 }}>
+                                        <span style={{ display: 'block', color: '#37474f', fontSize: '13px', fontWeight: checked ? '600' : '400', overflowWrap: 'anywhere' }}>{exam.examName}</span>
+                                        <span style={{ display: 'block', marginTop: '3px', color: '#90a4ae', fontSize: '11px' }}>{exam.students?.length || 0} 名</span>
+                                    </span>
+                                </label>;
+                            })}
+                        </div>
+                    </div>
+                    {!analysis ? (
+                        <p style={{ padding: '24px', textAlign: 'center', color: '#666' }}>総評に含める試験を1つ以上選択してください。</p>
+                    ) : <>
                     <div style={{ background: '#e8f5e9', padding: '15px', borderRadius: '8px', marginBottom: '15px' }}>
                         <h3 style={{ margin: '0 0 8px 0', color: '#2e7d32' }}>総評</h3>
                         <p style={{ margin: 0, lineHeight: 1.7 }}>
-                            受験者{allResults.length}名の平均は{analysis.averageScore}点（得点率{analysis.averageRate}%）でした。
-                            最高点は{analysis.highestScore}点、最低点は{analysis.lowestScore}点です。
-                            {!isDemoAccount && <>下位{analysis.lowAchievementCount}名を低学力者向け補習の分析対象としています。</>}
+                            {isAggregated ? (
+                                <>選択した{selectedExams.length}試験の受験結果をまとめた平均得点率は{analysis.averageRate}%です。受験者は延べ{analysis.attemptCount}名（実人数{analysis.uniqueStudentCount}名）です。各試験内で順位を判定して集計しています。</>
+                            ) : (
+                                <>受験者{allResults.length}名の平均は{analysis.averageScore}点（得点率{analysis.averageRate}%）でした。
+                                最高点は{analysis.highestScore}点、最低点は{analysis.lowestScore}点です。</>
+                            )}
+                            {!isDemoAccount && (isAggregated
+                                ? <> 下位30%は試験ごとに選定し、延べ{analysis.lowAchievementCount}名を補習分析の対象としています。</>
+                                : <>下位{analysis.lowAchievementCount}名を低学力者向け補習の分析対象としています。</>)}
                         </p>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '15px' }}>
                         <div style={{ background: '#e3f2fd', padding: '15px', borderRadius: '8px', border: '1px solid #90caf9' }}>
                             <h3 style={{ margin: '0 0 12px 0', color: '#1565c0' }}>全体の講義向け</h3>
-                            {!isDemoAccount && <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#546e7a' }}>上位30%と下位30%を除外した中間層（{analysis.lectureStudentCount}名）を対象</p>}
+                            {!isDemoAccount && <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#546e7a' }}>{isAggregated ? `各試験の上位30%と下位30%を除外した中間層（延べ${analysis.lectureStudentCount}名）を対象` : `上位30%と下位30%を除外した中間層（${analysis.lectureStudentCount}名）を対象`}</p>}
                             {renderAreas(analysis.lectureAreas, '集計できる問題領域がありません。')}
                         </div>
                         <div style={{ background: '#fff3e0', padding: '15px', borderRadius: '8px', border: '1px solid #ffcc80' }}>
                             <h3 style={{ margin: '0 0 12px 0', color: '#e65100' }}>低学力者の補習向け</h3>
-                            {!isDemoAccount && <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#6d4c41' }}>下位30%を対象に、平均識別係数0.2以上の領域</p>}
+                            {!isDemoAccount && <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#6d4c41' }}>{isAggregated ? '各試験の下位30%を対象に、平均識別係数0.2以上の領域' : '下位30%を対象に、平均識別係数0.2以上の領域'}</p>}
                             {renderAreas(analysis.remedialAreas, '補習対象に該当する問題領域がありません。', true, true)}
                         </div>
                     </div>
@@ -1415,12 +1601,13 @@
                         </p>}
                         {renderDiscriminationQuestions(analysis.remedialDiscriminationQuestions)}
                     </div>
+                    </>}
                 </section>
             );
         }
 
         // 全学生一覧コンポーネント
-        function AllStudentsView({ allResults, onSelectStudent, sourceMapping, isDemoAccount = false }) {
+        function AllStudentsView({ allResults, allExams, currentExamIndex, onSelectStudent, sourceMapping, isDemoAccount = false }) {
             const [sortConfig, setSortConfig] = useState({ key: 'totalScore', direction: 'desc' });
             const visibleSubjects = allResults[0]?.configuredSubjects?.filter(name => subjectNames.includes(name)) || subjectNames;
             const showRequired = allResults[0]?.configuredSubjects?.includes('必修') ?? true;
@@ -1543,7 +1730,7 @@
                         <div><span style={{ color: '#FF9800', fontWeight: 'bold' }}>オレンジ</span>：平均−標準偏差以上、平均未満</div>
                         <div><span style={{ color: '#F44336', fontWeight: 'bold' }}>赤</span>：平均−標準偏差未満</div>
                     </div>
-                    <TeacherExamReview allResults={allResults} sourceMapping={sourceMapping} isDemoAccount={isDemoAccount} />
+                    <TeacherExamReview allResults={allResults} allExams={allExams} currentExamIndex={currentExamIndex} sourceMapping={sourceMapping} isDemoAccount={isDemoAccount} />
                 </div>
             );
         }
@@ -6258,7 +6445,7 @@
                     />
                     {user.isTeacher && viewMode === 'list' ? (
                         <div id="list-print-area">
-                            <AllStudentsView allResults={allResults} onSelectStudent={handleSelectStudent} sourceMapping={sourceMapping} isDemoAccount={user.isDemoAccount} />
+                            <AllStudentsView allResults={allResults} allExams={allExams} currentExamIndex={selectedExamIndex} onSelectStudent={handleSelectStudent} sourceMapping={sourceMapping} isDemoAccount={user.isDemoAccount} />
                         </div>
                     ) : (
                         <div id="detail-print-area" className="result-content" style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto' }}>
