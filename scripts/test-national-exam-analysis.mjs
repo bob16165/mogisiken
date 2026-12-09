@@ -146,10 +146,10 @@ assert.equal(analysis.questionCoverage.total, 2);
 assert.equal(analysis.questionCoverage.recorded, 2);
 assert.equal(analysis.questionCoverage.mapped, 2);
 assert.equal(analysis.reverseLookup.length, 2);
-assert.equal(analysis.reverseLookup.filter(item => item.status === '弱点一致').length, 1);
-assert.equal(analysis.reverseLookup.filter(item => item.status === '模試では正答・国試で失点').length, 1);
-assert.equal(analysis.weaknessByArea[0].weakAgreement, 1);
-assert.equal(analysis.weaknessByArea[0].weakMismatch, 1);
+assert.equal(analysis.reverseLookup.filter(item => item.status === '問題数不足').length, 2);
+assert.equal(analysis.weaknessByArea[0].insufficientQuestions, 2);
+assert.equal(analysis.weaknessByArea[0].weakAgreement, 0);
+assert.equal(analysis.weaknessByArea[0].weakMismatch, 0);
 assert.equal(analysis.examComparisons[0].composition[0].nationalQuestionCount, 2);
 assert.equal(analysis.examComparisons[0].subjectComposition[0].nationalQuestionCount, 2);
 assert.equal(analysis.examComparisons[0].subjectComposition[0].mockQuestionCount, 1);
@@ -161,6 +161,62 @@ assert.deepEqual(analysis.compositionMatrix.subjects[0].rows[0].counts, [
   { count: 2, incomplete: false },
   { count: 1, incomplete: false }
 ]);
+
+const analyzeHistory = history => buildNationalExamAnalysis({
+  nationalExam: { ...nationalExam, questionLayout: [{ section: '前半', start: 1, end: 1, subject: '必修' }] },
+  nationalResults: [makeResult('history', 40, 120, {
+    必修: [{ questionNumber: 'Q1', source: '1', isCorrect: false }]
+  })],
+  mockExams: history.map((outcomes, index) => ({
+    exam: {
+      examName: `模試${index + 1}`,
+      questionLayout: outcomes.length
+        ? [{ section: '前半', start: 10, end: 9 + outcomes.length, subject: '必修' }]
+        : []
+    },
+    results: [makeResult('history', 40, 120, {
+      必修: outcomes.map((isCorrect, questionIndex) => ({
+        questionNumber: `Q${10 + questionIndex}`, source: '1', isCorrect
+      }))
+    })]
+  })),
+  sourceMapping, getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+const classificationCases = [
+  { history: [], status: '問題数不足', field: 'insufficientQuestions' },
+  { history: [[true], [true], [true]], status: '問題数不足', field: 'insufficientQuestions' },
+  { history: [[true, true, true, true]], status: '模試では正答・国試で失点', field: 'weakMismatch' },
+  { history: [[false, false, false, false], [true], [false], [false]], status: '改善後に国試で失点', field: 'weakImproved' },
+  { history: [[false, false], [true, false], [true, false], [true, false]], status: '改善後に国試で失点', field: 'weakImproved' },
+  { history: [[true, false, false, false]], status: '弱点一致', field: 'weakAgreement' },
+  { history: [[true, true, false, false]], status: '要確認（判定保留）', field: 'needsReview' },
+  { history: [[true, true, true, true, true, true], [false], [false], [false]], status: '弱点一致', field: 'weakAgreement' },
+  { history: [[false, false], [true], [], [true], [true]], status: '改善後に国試で失点', field: 'weakImproved' },
+  { history: [[false, false], [true], [true]], status: '要確認（判定保留）', field: 'needsReview' }
+];
+for (const { history, status, field } of classificationCases) {
+  const result = analyzeHistory(history);
+  assert.equal(result.reverseLookup[0].status, status);
+  const summary = result.weaknessByArea[0];
+  assert.equal(summary[field], 1);
+  assert.equal(
+    summary.weakAgreement + summary.weakImproved + summary.weakMismatch + summary.insufficientQuestions + summary.needsReview,
+    summary.nationalMisses
+  );
+}
+const improvedHistory = analyzeHistory([[false, false, false, false], [true], [false], [false]]).reverseLookup[0];
+assert.equal(improvedHistory.priorCorrectRate, 14.3);
+assert.equal(improvedHistory.recentCorrectRate, 33.3);
+assert.equal(improvedHistory.earlierCorrectRate, 0);
+assert.equal(improvedHistory.recentExamCount, 3);
+assert.deepEqual(
+  [improvedHistory.recentCorrectCount, improvedHistory.recentQuestionCount, improvedHistory.earlierCorrectCount, improvedHistory.earlierQuestionCount],
+  [1, 3, 0, 4]
+);
+const noHistory = analyzeHistory([]).reverseLookup[0];
+assert.equal(noHistory.priorCorrectRate, null);
+assert.equal(noHistory.recentCorrectRate, null);
+assert.equal(noHistory.earlierCorrectRate, null);
 
 const areaMapping = {
   必修: { MIDDLE_SET_1: '骨折', MIDDLE_SET_2: '脱臼' },
@@ -261,11 +317,11 @@ assert.deepEqual(judoSubject.rows.find(area => area.middleName === '骨折').cou
   { count: 2, incomplete: true }, { count: 1, incomplete: false }
 ]);
 const weaknessSortData = [
-  { id: 'a', nationalMisses: 2, weakAgreement: 1, weakMismatch: 3, priorIncorrect: 4 },
-  { id: 'b', nationalMisses: 10, weakAgreement: 5, weakMismatch: 1, priorIncorrect: 2 },
-  { id: 'c', nationalMisses: 2, weakAgreement: 2, weakMismatch: 0, priorIncorrect: 7 }
+  { id: 'a', nationalMisses: 2, weakAgreement: 1, weakImproved: 3, weakMismatch: 3, insufficientQuestions: 0, needsReview: 2, priorIncorrect: 4 },
+  { id: 'b', nationalMisses: 10, weakAgreement: 5, weakImproved: 0, weakMismatch: 1, insufficientQuestions: 4, needsReview: 0, priorIncorrect: 2 },
+  { id: 'c', nationalMisses: 2, weakAgreement: 2, weakImproved: 1, weakMismatch: 0, insufficientQuestions: 1, needsReview: 1, priorIncorrect: 7 }
 ];
-for (const key of ['nationalMisses', 'weakAgreement', 'weakMismatch', 'priorIncorrect']) {
+for (const key of ['nationalMisses', 'weakAgreement', 'weakImproved', 'weakMismatch', 'insufficientQuestions', 'needsReview', 'priorIncorrect']) {
   const ascending = sortWeaknessAreas(weaknessSortData, key, 'asc');
   const descending = sortWeaknessAreas(weaknessSortData, key, 'desc');
   assert.ok(ascending.every((area, i) => i === 0 || ascending[i - 1][key] <= area[key]));

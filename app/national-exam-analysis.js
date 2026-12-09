@@ -361,6 +361,48 @@
         return history;
     }
 
+    function classifyQuestionHistory(history) {
+        const total = history.reduce((sum, group) => sum + group.questions.length, 0);
+        const correct = history.reduce((sum, group) => sum + group.correctCount, 0);
+        const recent = history.slice(-3);
+        const earlier = history.slice(0, -3);
+        const recentTotal = recent.reduce((sum, group) => sum + group.questions.length, 0);
+        const recentCorrect = recent.reduce((sum, group) => sum + group.correctCount, 0);
+        const earlierTotal = earlier.reduce((sum, group) => sum + group.questions.length, 0);
+        const earlierCorrect = earlier.reduce((sum, group) => sum + group.correctCount, 0);
+        const rate = (count, questionCount) => questionCount > 0
+            ? Math.round(count / questionCount * 1000) / 10
+            : null;
+        const improved = recent.length === 3 && earlierTotal > 0
+            && recentCorrect * earlierTotal > earlierCorrect * recentTotal;
+        const continuousErrors = recent.length === 3 && recent.every(group => group.incorrectCount > 0);
+        let status;
+        if (total <= 3) {
+            status = '問題数不足';
+        } else if (correct === total) {
+            status = '模試では正答・国試で失点';
+        } else if (improved) {
+            status = '改善後に国試で失点';
+        } else if (correct * 2 < total || continuousErrors) {
+            status = '弱点一致';
+        } else {
+            status = '要確認（判定保留）';
+        }
+        return {
+            status,
+            priorQuestionCount: total,
+            priorIncorrectCount: total - correct,
+            priorCorrectRate: rate(correct, total),
+            recentExamCount: recent.length,
+            recentCorrectRate: rate(recentCorrect, recentTotal),
+            recentCorrectCount: recentCorrect,
+            recentQuestionCount: recentTotal,
+            earlierCorrectRate: rate(earlierCorrect, earlierTotal),
+            earlierCorrectCount: earlierCorrect,
+            earlierQuestionCount: earlierTotal
+        };
+    }
+
     function buildNationalExamAnalysis({
         nationalExam,
         nationalResults,
@@ -400,13 +442,7 @@
             );
             missedQuestions.forEach(item => {
                 const history = getQuestionHistory(result.studentId, item.area.key, mockContexts, isQuestionCorrect);
-                const priorQuestionCount = history.reduce((sum, group) => sum + group.questions.length, 0);
-                const priorIncorrectCount = history.reduce((sum, group) => sum + group.incorrectCount, 0);
-                const status = priorQuestionCount === 0
-                    ? '模試に照合できる問題なし'
-                    : priorIncorrectCount > 0
-                        ? '弱点一致'
-                        : '模試では正答・国試で失点';
+                const classification = classifyQuestionHistory(history);
                 reverseLookup.push({
                     studentId: result.studentId,
                     studentName: result.studentName,
@@ -414,9 +450,7 @@
                     subjectName: item.subjectName,
                     area: item.area,
                     history,
-                    priorQuestionCount,
-                    priorIncorrectCount,
-                    status,
+                    ...classification,
                     passed: passStatus.passed
                 });
 
@@ -430,18 +464,22 @@
                         nationalMisses: 0,
                         weakAgreement: 0,
                         weakMismatch: 0,
+                        weakImproved: 0,
+                        insufficientQuestions: 0,
+                        needsReview: 0,
                         priorQuestions: 0,
                         priorIncorrect: 0
                     });
                 }
                 const summary = weaknessByArea.get(item.area.key);
                 summary.nationalMisses++;
-                summary.priorQuestions += priorQuestionCount;
-                summary.priorIncorrect += priorIncorrectCount;
-                if (priorQuestionCount > 0) {
-                    if (priorIncorrectCount > 0) summary.weakAgreement++;
-                    else summary.weakMismatch++;
-                }
+                summary.priorQuestions += classification.priorQuestionCount;
+                summary.priorIncorrect += classification.priorIncorrectCount;
+                if (classification.status === '弱点一致') summary.weakAgreement++;
+                else if (classification.status === '模試では正答・国試で失点') summary.weakMismatch++;
+                else if (classification.status === '改善後に国試で失点') summary.weakImproved++;
+                else if (classification.status === '問題数不足') summary.insufficientQuestions++;
+                else summary.needsReview++;
             });
         });
 

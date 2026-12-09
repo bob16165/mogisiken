@@ -136,7 +136,7 @@
 <body>
     <div id="root"></div>
 
-    <script type="module" src="./national-exam-analysis.js?v=a1068703b5ff"></script>
+    <script type="module" src="./national-exam-analysis.js?v=4113dfe0cd2a"></script>
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
         const { isNationalExam, getPassStatus, compareSubjectNames, sortWeaknessAreas, buildNationalExamAnalysis } = window.NationalExamAnalysis;
@@ -6068,7 +6068,7 @@
 
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</summary>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>国家試験で失点した領域に対して、過去の模試で同じ領域の問題も誤答していれば「弱点一致」、すべて正答なら「模試では正答・国試で失点」とします。初期表示は科目・SET番号順です。数値の見出しを押すと降順・昇順を切り替えます。「過去模試の誤答」は誤答数で並び替えます。</p>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>国試の失点ごとに、同じ学生・領域の模試成績を分類します。模試３問以下は問題数不足、４問以上で全問正答なら模試では正答。比較できる直近３回の正答率がそれ以前より高ければ改善後に失点を優先し、それ以外は通算50%未満または直近３回すべてに誤答があれば弱点一致、残りは要確認です。直近は模試の登録順です。数値の見出しを押すと降順・昇順を切り替えます。「過去模試の誤答」は国試失点ごとに集計した誤答数で並び替えます。</p>
                             {analysis.weaknessByArea.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>出典マッピングと解答記録の両方がある失点データはありません。</p>
                             ) : (
@@ -6082,13 +6082,16 @@
                                     </label>
                                     {weaknessSort.key && <button type="button" onClick={() => setWeaknessSort({ key: null, direction: 'desc' })} style={{ marginBottom: '12px' }}>科目・SET番号順に戻す</button>}
                                     {filteredWeaknessByArea.length === 0 ? <p style={{ color: '#607d8b' }}>選択した科目に該当する失点領域はありません。</p> : <div style={{ overflowX: 'auto' }}>
-                                    <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', fontSize: '13px' }}>
+                                    <table style={{ width: '100%', minWidth: '1040px', borderCollapse: 'collapse', fontSize: '13px' }}>
                                         <thead><tr style={{ background: '#f3e5f5' }}>
                                             {['科目', '大項目 ＞ 中項目'].map(label => <th key={label} scope="col" style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
                                             {[
                                                 { key: 'nationalMisses', label: '国試失点件数' },
                                                 { key: 'weakAgreement', label: '弱点一致' },
+                                                { key: 'weakImproved', label: '改善後に失点' },
                                                 { key: 'weakMismatch', label: '模試では正答' },
+                                                { key: 'insufficientQuestions', label: '問題数不足' },
+                                                { key: 'needsReview', label: '要確認' },
                                                 { key: 'priorIncorrect', label: '過去模試の誤答' }
                                             ].map(({ key, label }) => (
                                                 <th key={key} scope="col" aria-sort={weaknessSort.key === key ? weaknessSort.direction === 'asc' ? 'ascending' : 'descending' : 'none'} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>
@@ -6104,7 +6107,10 @@
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.displayName}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.nationalMisses}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakAgreement}</td>
+                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakImproved}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakMismatch}</td>
+                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.insufficientQuestions}</td>
+                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.needsReview}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.priorIncorrect}/{area.priorQuestions}</td>
                                             </tr>
                                         ))}</tbody>
@@ -6213,7 +6219,14 @@
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.nationalQuestionNumber}</td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.subjectName}</td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.area.displayName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.status}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>
+                                                        <div>{item.status}</div>
+                                                        <div style={{ color: '#607d8b' }}>通算 {percent(item.priorCorrectRate)}（{item.priorQuestionCount - item.priorIncorrectCount}/{item.priorQuestionCount}問）</div>
+                                                        <div style={{ color: '#607d8b' }}>
+                                                            直近 {item.recentExamCount}回 {percent(item.recentCorrectRate)}{item.recentQuestionCount > 0 && `（${item.recentCorrectCount}/${item.recentQuestionCount}問）`}
+                                                            {' ／ '}それ以前 {percent(item.earlierCorrectRate)}{item.earlierQuestionCount > 0 && `（${item.earlierCorrectCount}/${item.earlierQuestionCount}問）`}
+                                                        </div>
+                                                    </td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>
                                                         {item.history.length === 0 ? 'データなし' : item.history.map((group, index) => (
                                                             <div key={`${group.examName}-${index}`}>{group.examName}: {group.questions.map(question => `${question.questionNumber}${question.outcome ? '○' : '×'}`).join('、')}</div>
