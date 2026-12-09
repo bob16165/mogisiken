@@ -48,6 +48,7 @@
                     subjectName: range.subject,
                     source: null,
                     question: null,
+                    inLayout: true,
                     hasRecordedData: false
                 });
             }
@@ -89,6 +90,7 @@
                             subjectName,
                             source: question.source || null,
                             question: null,
+                            inLayout: false,
                             hasRecordedData: false
                         });
                     }
@@ -221,7 +223,12 @@
         const subjects = new Map();
         context.questionList.forEach(item => {
             if (item.excluded) return;
-            subjects.set(item.subjectName, (subjects.get(item.subjectName) || 0) + 1);
+            if (!subjects.has(item.subjectName)) {
+                subjects.set(item.subjectName, { subjectName: item.subjectName, questionCount: 0, incompleteCount: 0 });
+            }
+            const subject = subjects.get(item.subjectName);
+            subject.questionCount++;
+            if (!item.inLayout || !item.hasRecordedData || !item.area || !item.area.middleName) subject.incompleteCount++;
             if (!item.hasRecordedData || !item.area) return;
             if (!areas.has(item.area.key)) {
                 areas.set(item.area.key, {
@@ -236,8 +243,37 @@
             areas.get(item.area.key).questionNumbers.add(item.questionNumber);
         });
         return {
-            subjectCounts: [...subjects.entries()].map(([subjectName, questionCount]) => ({ subjectName, questionCount })),
+            subjectCounts: [...subjects.values()],
             areas: [...areas.values()].map(area => ({ ...area, questionCount: area.questionNumbers.size }))
+        };
+    }
+
+    function buildCompositionMatrix(contexts) {
+        const compositions = contexts.map(buildComposition);
+        const areas = new Map();
+        compositions.forEach(composition => composition.areas.forEach(area => areas.set(area.key, area)));
+        const subjects = new Map();
+        [...areas.values()].sort((a, b) =>
+            a.subjectName.localeCompare(b.subjectName, 'ja')
+                || a.displayName.localeCompare(b.displayName, 'ja')
+        ).forEach(area => {
+            if (!subjects.has(area.subjectName)) subjects.set(area.subjectName, []);
+            subjects.get(area.subjectName).push({
+                key: area.key,
+                majorName: area.majorName,
+                middleName: area.middleName,
+                counts: compositions.map(composition => {
+                    const subject = composition.subjectCounts.find(item => item.subjectName === area.subjectName);
+                    return {
+                        count: subject ? composition.areas.find(item => item.key === area.key)?.questionCount || 0 : null,
+                        incomplete: !!subject?.incompleteCount
+                    };
+                })
+            });
+        });
+        return {
+            exams: contexts.map(context => context.exam.examName),
+            subjects: [...subjects.entries()].map(([subjectName, rows]) => ({ subjectName, rows }))
         };
     }
 
@@ -531,6 +567,7 @@
             },
             mockExamCount: mockContexts.length,
             examComparisons,
+            compositionMatrix: buildCompositionMatrix([...mockContexts, nationalContext]),
             studentSummaries,
             weaknessByArea: [...weaknessByArea.values()].sort((a, b) =>
                 b.nationalMisses - a.nationalMisses || a.displayName.localeCompare(b.displayName, 'ja')

@@ -97,6 +97,76 @@ assert.equal(analysis.examComparisons[0].subjectComposition[0].mockQuestionCount
 assert.equal(analysis.examComparisons[0].subjectRates[0].mockMeanScoreRate, 70);
 assert.equal(analysis.examComparisons[0].subjectRates[0].nationalMeanScoreRate, 60);
 assert.equal(analysis.examComparisons[0].subjectRates[0].correlation, 1);
+assert.deepEqual(analysis.compositionMatrix.exams, ['第3回模擬試験', '第XX回国家試験']);
+assert.deepEqual(analysis.compositionMatrix.subjects[0].rows[0].counts, [
+  { count: 1, incomplete: false },
+  { count: 2, incomplete: false }
+]);
+
+const areaMapping = {
+  必修: { MIDDLE_SET_1: '骨折', MIDDLE_SET_2: '脱臼' },
+  解剖学: { MIDDLE_SET_2: '脱臼' }
+};
+const matrixAnalysis = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: actualResults,
+  mockExams: [
+    { exam: mockExam, results: mockResults },
+    {
+      exam: {
+        examName: mockExam.examName,
+        questionLayout: [
+          { section: '前半', start: 10, end: 12, subject: '必修' },
+          { section: '前半', start: 13, end: 13, subject: '解剖学' }
+        ],
+        questionOverrides: { 必修: { Q12: { mode: 'excluded' } } }
+      },
+      results: [makeResult('student-a', 40, 120, {
+        必修: [{ questionNumber: 'Q10', source: '2', isCorrect: true }],
+        解剖学: [{ questionNumber: 'Q13', source: '2', isCorrect: true }]
+      })]
+    }
+  ],
+  sourceMapping: areaMapping,
+  getSourceMappingValue,
+  resolveAnalysisArea: question => ({
+    majorName: '基礎',
+    middleName: question.source === '1' ? '骨折' : '脱臼',
+    displaySource: `基礎 ＞ ${question.source === '1' ? '骨折' : '脱臼'}`
+  }),
+  isQuestionCorrect
+});
+assert.deepEqual(matrixAnalysis.compositionMatrix.exams, ['第3回模擬試験', '第3回模擬試験', '第XX回国家試験']);
+const requiredAreas = matrixAnalysis.compositionMatrix.subjects.find(subject => subject.subjectName === '必修').rows;
+assert.deepEqual(requiredAreas.find(area => area.middleName === '骨折').counts, [
+  { count: 1, incomplete: false }, { count: 0, incomplete: true }, { count: 2, incomplete: false }
+]);
+assert.deepEqual(requiredAreas.find(area => area.middleName === '脱臼').counts, [
+  { count: 0, incomplete: false }, { count: 1, incomplete: true }, { count: 0, incomplete: false }
+]);
+assert.deepEqual(matrixAnalysis.compositionMatrix.subjects.find(subject => subject.subjectName === '解剖学').rows[0].counts, [
+  { count: null, incomplete: false }, { count: 1, incomplete: false }, { count: null, incomplete: false }
+]);
+const nationalOnly = buildNationalExamAnalysis({
+  nationalExam, nationalResults: actualResults, mockExams: [], sourceMapping,
+  getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+assert.deepEqual(nationalOnly.compositionMatrix.exams, ['第XX回国家試験']);
+assert.deepEqual(nationalOnly.compositionMatrix.subjects[0].rows[0].counts, [{ count: 2, incomplete: false }]);
+const partialLayout = buildNationalExamAnalysis({
+  nationalExam: { ...nationalExam, questionLayout: [] },
+  nationalResults: actualResults,
+  mockExams: [], sourceMapping, getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+assert.deepEqual(partialLayout.compositionMatrix.subjects[0].rows[0].counts, [{ count: 2, incomplete: true }]);
+const majorOnly = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: actualResults,
+  mockExams: [], sourceMapping, getSourceMappingValue,
+  resolveAnalysisArea: () => ({ majorName: '基礎', displaySource: '基礎' }),
+  isQuestionCorrect
+});
+assert.deepEqual(majorOnly.compositionMatrix.subjects[0].rows[0].counts, [{ count: 2, incomplete: true }]);
 
 const hiddenExam = {
   examName: '卒業判定試験',
@@ -114,7 +184,8 @@ const hiddenMockResults = [
   makeResult('tp', 40, 120),
   makeResult('fp', 40, 120),
   makeResult('fn', 39, 100),
-  makeResult('tn', 35, 100)
+  makeResult('tn', 35, 100),
+  makeResult('nonparticipant', 50, 180)
 ];
 const hiddenAnalysis = buildNationalExamAnalysis({
   nationalExam,
