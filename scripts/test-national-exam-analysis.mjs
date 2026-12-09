@@ -203,6 +203,25 @@ assert.deepEqual(
   { truePositive: ['tp'], falsePositive: ['fp'], falseNegative: ['fn'], trueNegative: ['tn'] }
 );
 assert.equal(hiddenComparison.scatterPairs.length, 4);
+assert.deepEqual(
+  hiddenComparison.scatterPairs.map(({ studentId, nationalPassed }) => ({ studentId, nationalPassed })),
+  [
+    { studentId: 'tp', nationalPassed: true },
+    { studentId: 'fp', nationalPassed: false },
+    { studentId: 'fn', nationalPassed: true },
+    { studentId: 'tn', nationalPassed: false }
+  ]
+);
+const generalFailAnalysis = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: [makeResult('general-fail', 40, 119), { ...makeResult('invalid', 40, 120), generalMaxScore: 199 }],
+  mockExams: [{ exam: hiddenExam, results: [makeResult('general-fail', 45, 130), makeResult('invalid', 45, 130)] }],
+  sourceMapping, getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+assert.deepEqual(
+  generalFailAnalysis.examComparisons[0].scatterPairs.map(({ studentId, nationalPassed }) => ({ studentId, nationalPassed })),
+  [{ studentId: 'general-fail', nationalPassed: false }]
+);
 assert.equal(Number.isFinite(hiddenComparison.regression.mae), true);
 assert.equal(Number.isFinite(hiddenComparison.regression.rmse), true);
 assert.equal(hiddenComparison.regression.errorCount, 4);

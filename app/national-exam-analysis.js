@@ -483,6 +483,7 @@
             const scatterPairs = pairs.map(pair => ({
                 studentId: pair.nationalResult.studentId,
                 studentName: pair.nationalResult.studentName || String(pair.nationalResult.studentId),
+                nationalPassed: pair.passStatus.passed,
                 x: pair.totalCorrelation[0],
                 y: pair.totalCorrelation[1]
             })).filter(pair => Number.isFinite(pair.x) && Number.isFinite(pair.y));

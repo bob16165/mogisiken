@@ -5998,7 +5998,8 @@
                                             {exam.scatterPairs.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>両方の試験を受験した学生がいません。</p> : (
                                                 <>
                                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', color: '#455a64', fontSize: '12px', margin: '12px 0 4px' }}>
-                                                    <span><span style={{ color: '#1976d2' }}>●</span> 学生1人</span>
+                                                    <span><span style={{ color: '#1976d2' }}>●</span> 国試合格</span>
+                                                    <span><span style={{ color: '#c62828' }}>●</span> 国試不合格</span>
                                                     <span><span style={{ color: '#78909c' }}>━</span> 両試験が同じ得点率</span>
                                                     {exam.regression.slope !== null && <span><span style={{ color: '#ef6c00' }}>━</span> 全対象者による回帰直線</span>}
                                                 </div>
@@ -6020,9 +6021,9 @@
                                                         <line x1={plot.left} y1={regressionY(0)} x2={plot.right} y2={regressionY(100)} stroke="#ef6c00" strokeWidth="2" clipPath={`url(#hidden-exam-plot-${index})`} />
                                                     )}
                                                     <g>
-                                                        {exam.scatterPairs.map(pair => (
-                                                            <circle key={pair.studentId} cx={plotX(pair.x)} cy={plotY(Math.max(0, Math.min(100, pair.y)))} r="4" fill="#1976d2" fillOpacity="0.75" stroke="#fff" strokeWidth="0.5">
-                                                                <title>{`${pair.studentName}（${pair.studentId}）: 非公開試験 ${pair.x}%、国家試験 ${pair.y}%`}</title>
+                                                        {exam.scatterPairs.slice().sort((a, b) => Number(b.nationalPassed) - Number(a.nationalPassed)).map(pair => (
+                                                            <circle key={pair.studentId} cx={plotX(pair.x)} cy={plotY(Math.max(0, Math.min(100, pair.y)))} r="4" fill={pair.nationalPassed ? '#1976d2' : '#c62828'} stroke="#fff" strokeWidth="0.5">
+                                                                <title>{`${pair.studentName}（${pair.studentId}）: 非公開試験 ${pair.x}%、国家試験 ${pair.y}%（${pair.nationalPassed ? '合格' : '不合格'}）`}</title>
                                                             </circle>
                                                         ))}
                                                     </g>
@@ -6030,15 +6031,15 @@
                                                     <text x="12" y={(plot.top + plot.bottom) / 2} textAnchor="middle" fontSize="11" fill="#37474f" transform={`rotate(-90 12 ${(plot.top + plot.bottom) / 2})`}>国家試験 得点率（%）</text>
                                                 </svg>
                                                 </div>
-                                                <p style={{ margin: '4px 0', color: '#78909c', fontSize: '11px' }}>画面が狭い場合、グラフは横にスクロールできます。</p>
+                                                <p style={{ margin: '4px 0', color: '#78909c', fontSize: '11px' }}>点が重なる場合は不合格を前面に表示します。画面が狭い場合、グラフは横にスクロールできます。</p>
                                                 <details style={{ marginTop: '8px', fontSize: '13px' }}>
                                                     <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>学生ごとの得点率一覧（{exam.scatterPairs.length}名）</summary>
                                                     <p style={{ color: '#607d8b', fontSize: '12px' }}>同じ位置に重なる学生も一覧で確認できます。</p>
                                                     <div style={{ overflowX: 'auto' }}>
                                                         <table style={{ borderCollapse: 'collapse', minWidth: '440px', fontSize: '12px' }}>
-                                                            <thead><tr style={{ background: '#eaf2f8' }}>{['学籍番号', '氏名', '非公開試験', '国家試験'].map(label => <th key={label} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}</tr></thead>
+                                                            <thead><tr style={{ background: '#eaf2f8' }}>{['学籍番号', '氏名', '非公開試験', '国家試験', '国試合否'].map(label => <th key={label} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}</tr></thead>
                                                             <tbody>{exam.scatterPairs.map(pair => (
-                                                                <tr key={pair.studentId}>{[pair.studentId, pair.studentName, percent(pair.x), percent(pair.y)].map((value, cellIndex) => <td key={cellIndex} style={{ padding: '8px 12px', borderBottom: '1px solid #edf1f3' }}>{value}</td>)}</tr>
+                                                                <tr key={pair.studentId}>{[pair.studentId, pair.studentName, percent(pair.x), percent(pair.y), pair.nationalPassed ? '合格' : '不合格'].map((value, cellIndex) => <td key={cellIndex} style={{ padding: '8px 12px', borderBottom: '1px solid #edf1f3' }}>{value}</td>)}</tr>
                                                             ))}</tbody>
                                                         </table>
                                                     </div>
