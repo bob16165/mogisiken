@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import '../app/national-exam-analysis.js';
 
-const { buildNationalExamAnalysis, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
+const { buildNationalExamAnalysis, compareSubjectNames, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
 const sourceMapping = {
   必修: {
     MIDDLE_MAJOR_SET_1: '基礎',
@@ -167,6 +167,59 @@ const majorOnly = buildNationalExamAnalysis({
   isQuestionCorrect
 });
 assert.deepEqual(majorOnly.compositionMatrix.subjects[0].rows[0].counts, [{ count: 2, incomplete: true }]);
+
+const subjectOrder = ['必修', '解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハビリ医学', '一般臨床', '外科学', '整形外科', '柔整理論'];
+assert.deepEqual(
+  ['学校独自', '柔整理論', 'リハビリ医学', '必修', '解剖学'].sort((a, b) => compareSubjectNames(a, b, subjectOrder)),
+  ['必修', '解剖学', 'リハビリ医学', '柔整理論', '学校独自']
+);
+const orderedMapping = {
+  必修: {
+    'MIDDLE_SET_1-1': '導入', 'MIDDLE_MAJOR_SET_1-1': '第1章',
+    'MIDDLE_SET_2-1': '中一', 'MIDDLE_MAJOR_SET_2-1': '第2章',
+    'MIDDLE_SET_2-2': '中二', 'MIDDLE_MAJOR_SET_2-2': '第2章',
+    'MIDDLE_SET_2-3': '中二', 'MIDDLE_MAJOR_SET_2-3': '第2章',
+    'MIDDLE_SET_2-10': '中十', 'MIDDLE_MAJOR_SET_2-10': '第2章',
+    'MIDDLE_SET_10-1': '後期', 'MIDDLE_MAJOR_SET_10-1': '第10章',
+    MIDDLE_Q6: '独自項目', MIDDLE_MAJOR_Q6: '学校独自'
+  },
+  解剖学: { 'MIDDLE_SET_1-1': '解剖', 'MIDDLE_MAJOR_SET_1-1': '解剖総論' },
+  全科目共通: { 'MIDDLE_SET_8-1': '共通', 'MIDDLE_MAJOR_SET_8-1': '共通領域' }
+};
+const orderedSubjects = {
+  必修: ['10-1', '2-10', '2-2', '1-1', '8-1', '独自', '2-3', '2-1']
+    .map((source, index) => ({ questionNumber: `Q${index + 1}`, source, isCorrect: false })),
+  解剖学: [{ questionNumber: 'Q1', source: '1-1', isCorrect: false }],
+  学校独自: [{ questionNumber: 'Q1', source: '8-1', isCorrect: false }]
+};
+const resolveOrderedArea = (question, subjectName, mapping) => {
+  const middleName = getSourceMappingValue(`MIDDLE_SET_${question.source}`, subjectName, mapping)
+    || getSourceMappingValue(`MIDDLE_${question.questionNumber}`, subjectName, mapping);
+  const majorName = getSourceMappingValue(`MIDDLE_MAJOR_SET_${question.source}`, subjectName, mapping)
+    || getSourceMappingValue(`MIDDLE_MAJOR_${question.questionNumber}`, subjectName, mapping);
+  return { majorName, middleName, displaySource: `${majorName} ＞ ${middleName}` };
+};
+const orderedAnalysis = buildNationalExamAnalysis({
+  nationalExam: { ...nationalExam, questionLayout: [
+    { section: '前半', start: 1, end: 8, subject: '必修' },
+    { section: '前半', start: 1, end: 1, subject: '解剖学' },
+    { section: '前半', start: 1, end: 1, subject: '学校独自' }
+  ] },
+  nationalResults: [makeResult('ordered', 40, 120, orderedSubjects)],
+  mockExams: [], sourceMapping: orderedMapping, getSourceMappingValue,
+  resolveAnalysisArea: resolveOrderedArea, isQuestionCorrect, subjectOrder
+});
+assert.deepEqual(orderedAnalysis.compositionMatrix.subjects.map(subject => subject.subjectName), ['必修', '解剖学', '学校独自']);
+const requiredOrder = [
+  ['導入', ['1-1']], ['中一', ['2-1']], ['中二', ['2-2', '2-3']],
+  ['中十', ['2-10']], ['共通', ['8-1']], ['後期', ['10-1']], ['独自項目', []]
+];
+assert.deepEqual(orderedAnalysis.compositionMatrix.subjects[0].rows.map(area => [area.middleName, area.setNumbers]), requiredOrder);
+assert.deepEqual(orderedAnalysis.weaknessByArea.filter(area => area.subjectName === '必修').map(area => [area.middleName, area.setNumbers]), requiredOrder);
+assert.equal(orderedAnalysis.weaknessByArea.find(area => area.middleName === '中二').nationalMisses, 2);
+assert.deepEqual(orderedAnalysis.weaknessByArea.map(area => area.subjectName), [
+  ...Array(7).fill('必修'), '解剖学', '学校独自'
+]);
 
 const hiddenExam = {
   examName: '卒業判定試験',

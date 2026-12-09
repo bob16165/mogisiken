@@ -248,20 +248,74 @@
         };
     }
 
-    function buildCompositionMatrix(contexts) {
+    function compareSubjectNames(a, b, subjectOrder) {
+        const aIndex = subjectOrder.indexOf(a);
+        const bIndex = subjectOrder.indexOf(b);
+        if (aIndex !== -1 || bIndex !== -1) {
+            if (aIndex === -1) return 1;
+            if (bIndex === -1) return -1;
+            if (aIndex !== bIndex) return aIndex - bIndex;
+        }
+        return a.localeCompare(b, 'ja');
+    }
+
+    function compareSetNumbers(a, b) {
+        const aParts = a.split('-').map(Number);
+        const bParts = b.split('-').map(Number);
+        return aParts[0] - bParts[0] || aParts[1] - bParts[1] || a.localeCompare(b, 'ja');
+    }
+
+    function buildAreaOrder(contexts, sourceMapping, getSourceMappingValue, resolveAnalysisArea, subjectOrder) {
+        const subjects = new Set(contexts.flatMap(context => context.questionList.map(item => item.subjectName)));
+        const setNumbersByArea = new Map();
+        subjects.forEach(subjectName => {
+            const keys = [
+                ...Object.keys(sourceMapping?.[subjectName] || {}),
+                ...Object.keys(sourceMapping?.['全科目共通'] || {}),
+                ...Object.keys(sourceMapping?.all || {})
+            ];
+            const setNumbers = new Set(keys.flatMap(key => {
+                const match = /^MIDDLE_(?:MAJOR_)?SET_(\d+-\d+)$/.exec(key);
+                return match ? [match[1]] : [];
+            }));
+            setNumbers.forEach(setNumber => {
+                const area = getAreaInfo({ source: setNumber }, subjectName, sourceMapping, getSourceMappingValue, resolveAnalysisArea);
+                if (!area?.middleName) return;
+                if (!setNumbersByArea.has(area.key)) setNumbersByArea.set(area.key, []);
+                setNumbersByArea.get(area.key).push(setNumber);
+            });
+        });
+        setNumbersByArea.forEach(numbers => numbers.sort(compareSetNumbers));
+        return {
+            setNumbers: area => setNumbersByArea.get(area.key) || [],
+            compare(a, b) {
+                const subjectComparison = compareSubjectNames(a.subjectName, b.subjectName, subjectOrder);
+                if (subjectComparison) return subjectComparison;
+                const aSet = setNumbersByArea.get(a.key)?.[0];
+                const bSet = setNumbersByArea.get(b.key)?.[0];
+                if (aSet && bSet) {
+                    const setComparison = compareSetNumbers(aSet, bSet);
+                    if (setComparison) return setComparison;
+                } else if (aSet || bSet) {
+                    return aSet ? -1 : 1;
+                }
+                return a.displayName.localeCompare(b.displayName, 'ja');
+            }
+        };
+    }
+
+    function buildCompositionMatrix(contexts, areaOrder) {
         const compositions = contexts.map(buildComposition);
         const areas = new Map();
         compositions.forEach(composition => composition.areas.forEach(area => areas.set(area.key, area)));
         const subjects = new Map();
-        [...areas.values()].sort((a, b) =>
-            a.subjectName.localeCompare(b.subjectName, 'ja')
-                || a.displayName.localeCompare(b.displayName, 'ja')
-        ).forEach(area => {
+        [...areas.values()].sort(areaOrder.compare).forEach(area => {
             if (!subjects.has(area.subjectName)) subjects.set(area.subjectName, []);
             subjects.get(area.subjectName).push({
                 key: area.key,
                 majorName: area.majorName,
                 middleName: area.middleName,
+                setNumbers: areaOrder.setNumbers(area),
                 counts: compositions.map(composition => {
                     const subject = composition.subjectCounts.find(item => item.subjectName === area.subjectName);
                     return {
@@ -308,7 +362,8 @@
         sourceMapping,
         getSourceMappingValue,
         resolveAnalysisArea,
-        isQuestionCorrect
+        isQuestionCorrect,
+        subjectOrder = []
     }) {
         const nationalContext = buildExamContext(
             nationalExam,
@@ -319,6 +374,9 @@
         );
         const mockContexts = (mockExams || []).map(({ exam, results }) =>
             buildExamContext(exam, results, sourceMapping, getSourceMappingValue, resolveAnalysisArea)
+        );
+        const areaOrder = buildAreaOrder(
+            [...mockContexts, nationalContext], sourceMapping, getSourceMappingValue, resolveAnalysisArea, subjectOrder
         );
         const passResults = (nationalResults || []).map(result => ({
             result,
@@ -568,11 +626,12 @@
             },
             mockExamCount: mockContexts.length,
             examComparisons,
-            compositionMatrix: buildCompositionMatrix([...mockContexts, nationalContext]),
+            compositionMatrix: buildCompositionMatrix([...mockContexts, nationalContext], areaOrder),
             studentSummaries,
-            weaknessByArea: [...weaknessByArea.values()].sort((a, b) =>
-                b.nationalMisses - a.nationalMisses || a.displayName.localeCompare(b.displayName, 'ja')
-            ),
+            weaknessByArea: [...weaknessByArea.values()].map(area => ({
+                ...area,
+                setNumbers: areaOrder.setNumbers(area)
+            })).sort(areaOrder.compare),
             reverseLookup
         };
     }
@@ -580,6 +639,7 @@
     global.NationalExamAnalysis = Object.freeze({
         isNationalExam,
         getPassStatus,
+        compareSubjectNames,
         buildNationalExamAnalysis
     });
 })(globalThis);

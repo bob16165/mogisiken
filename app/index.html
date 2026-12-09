@@ -139,7 +139,7 @@
     <script type="module" src="./national-exam-analysis.js"></script>
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
-        const { isNationalExam, getPassStatus, buildNationalExamAnalysis } = window.NationalExamAnalysis;
+        const { isNationalExam, getPassStatus, compareSubjectNames, buildNationalExamAnalysis } = window.NationalExamAnalysis;
         
         // Supabaseクライアント初期化
         const DEFAULT_SUPABASE_URL = 'https://ftyujxyzsxmferladhyr.supabase.co';
@@ -213,6 +213,7 @@
         ];
 
         const subjectNames = ['解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハビリ医学', '一般臨床', '外科学', '整形外科', '柔整理論'];
+        const nationalExamSubjectOrder = ['必修', ...subjectNames];
 
         const defaultQuestionLayout = [
             { section: '前半', start: 1, end: 50, subject: '必修' },
@@ -5813,7 +5814,8 @@
                 sourceMapping,
                 getSourceMappingValue,
                 resolveAnalysisArea,
-                isQuestionCorrect
+                isQuestionCorrect,
+                subjectOrder: nationalExamSubjectOrder
             }), [currentExam, nationalResults, mockExams, sourceMapping]);
             const [selectedStudentId, setSelectedStudentId] = useState(nationalResults[0]?.studentId || '');
             const [weaknessSubject, setWeaknessSubject] = useState('all');
@@ -5833,7 +5835,7 @@
                 '必修',
                 ...analysis.weaknessByArea.map(area => area.subjectName),
                 ...analysis.reverseLookup.map(item => item.subjectName)
-            ])].sort((a, b) => a.localeCompare(b, 'ja'));
+            ])].sort((a, b) => compareSubjectNames(a, b, nationalExamSubjectOrder));
             const filteredWeaknessByArea = analysis.weaknessByArea.filter(area =>
                 weaknessSubject === 'all' || area.subjectName === weaknessSubject
             );
@@ -6054,7 +6056,7 @@
 
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</summary>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>国家試験で失点した領域に対して、過去の模試で同じ領域の問題も誤答していれば「弱点一致」、すべて正答なら「模試では正答・国試で失点」とします。</p>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>国家試験で失点した領域に対して、過去の模試で同じ領域の問題も誤答していれば「弱点一致」、すべて正答なら「模試では正答・国試で失点」とします。領域は科目・SET番号順で、対応するSET番号がない領域は科目内の末尾に表示します。</p>
                             {analysis.weaknessByArea.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>出典マッピングと解答記録の両方がある失点データはありません。</p>
                             ) : (
@@ -6069,11 +6071,12 @@
                                     {filteredWeaknessByArea.length === 0 ? <p style={{ color: '#607d8b' }}>選択した科目に該当する失点領域はありません。</p> : <div style={{ overflowX: 'auto' }}>
                                     <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', fontSize: '13px' }}>
                                         <thead><tr style={{ background: '#f3e5f5' }}>
-                                            {['科目', '大項目 ＞ 中項目', '国試失点件数', '弱点一致', '模試では正答', '過去模試の誤答'].map(label => <th key={label} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
+                                            {['科目', 'SET番号', '大項目 ＞ 中項目', '国試失点件数', '弱点一致', '模試では正答', '過去模試の誤答'].map(label => <th key={label} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
                                         </tr></thead>
                                         <tbody>{filteredWeaknessByArea.map(area => (
                                             <tr key={area.key}>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
+                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.setNumbers.join('、') || '—'}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.displayName}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.nationalMisses}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakAgreement}</td>
@@ -6089,17 +6092,18 @@
 
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>科目別の出題領域</summary>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>科目を開くと大項目・中項目ごとの出題数を全模試と国家試験で比較できます。0は登録された問題範囲に出題なし、—はその科目の問題が確認できない場合、?は未分類の問題があるため不明、数字＋は確認できた最低問題数です。問題範囲・解答記録・出典の大項目・中項目が不足すると正確な出題数は確定できません。</p>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>科目を開くと大項目・中項目ごとの出題数を全模試と国家試験で比較できます。領域はSET番号順で、番号が特定できない領域は末尾に表示します。0は登録された問題範囲に出題なし、—はその科目の問題が確認できない場合、?は未分類の問題があるため不明、数字＋は確認できた最低問題数です。問題範囲・解答記録・出典の大項目・中項目が不足すると正確な出題数は確定できません。</p>
                             {analysis.compositionMatrix.subjects.length === 0 ? <p style={{ color: '#607d8b' }}>出典マッピングと解答記録から分類できる出題領域がありません。</p> : analysis.compositionMatrix.subjects.map(subject => (
                                 <details key={subject.subjectName} style={{ marginBottom: '8px' }}>
                                     <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>{subject.subjectName}</summary>
                                     <div style={{ overflowX: 'auto', marginTop: '8px' }}>
                                             <table style={{ width: '100%', minWidth: '620px', borderCollapse: 'collapse', fontSize: '12px' }}>
                                                 <thead><tr style={{ background: '#e8f5e9' }}>
-                                                    {['大項目', '中項目', ...analysis.compositionMatrix.exams].map((label, index) => <th key={index} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #dce8df', whiteSpace: 'nowrap' }}>{label}</th>)}
+                                                    {['SET番号', '大項目', '中項目', ...analysis.compositionMatrix.exams].map((label, index) => <th key={index} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #dce8df', whiteSpace: 'nowrap' }}>{label}</th>)}
                                                 </tr></thead>
                                                 <tbody>{subject.rows.map(area => (
                                                     <tr key={area.key}>
+                                                        <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.setNumbers.join('、') || '—'}</td>
                                                         <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.majorName}</td>
                                                         <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.middleName || '—'}</td>
                                                         {area.counts.map((cell, index) => (
