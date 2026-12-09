@@ -136,10 +136,10 @@
 <body>
     <div id="root"></div>
 
-    <script type="module" src="./national-exam-analysis.js?v=ad04286a0e1a"></script>
+    <script type="module" src="./national-exam-analysis.js?v=9b6d0b2efb8e"></script>
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
-        const { isNationalExam, getPassStatus, compareSubjectNames, buildNationalExamAnalysis } = window.NationalExamAnalysis;
+        const { isNationalExam, getPassStatus, compareSubjectNames, sortWeaknessAreas, buildNationalExamAnalysis } = window.NationalExamAnalysis;
         
         // Supabaseクライアント初期化
         const DEFAULT_SUPABASE_URL = 'https://ftyujxyzsxmferladhyr.supabase.co';
@@ -5819,6 +5819,7 @@
             }), [currentExam, nationalResults, mockExams, sourceMapping]);
             const [selectedStudentId, setSelectedStudentId] = useState(nationalResults[0]?.studentId || '');
             const [weaknessSubject, setWeaknessSubject] = useState('all');
+            const [weaknessSort, setWeaknessSort] = useState({ key: null, direction: 'desc' });
             const [missSubject, setMissSubject] = useState('all');
             const [selectedPredictionExam, setSelectedPredictionExam] = useState(0);
 
@@ -5836,9 +5837,15 @@
                 ...analysis.weaknessByArea.map(area => area.subjectName),
                 ...analysis.reverseLookup.map(item => item.subjectName)
             ])].sort((a, b) => compareSubjectNames(a, b, nationalExamSubjectOrder));
-            const filteredWeaknessByArea = analysis.weaknessByArea.filter(area =>
-                weaknessSubject === 'all' || area.subjectName === weaknessSubject
+            const filteredWeaknessByArea = sortWeaknessAreas(
+                analysis.weaknessByArea.filter(area => weaknessSubject === 'all' || area.subjectName === weaknessSubject),
+                weaknessSort.key,
+                weaknessSort.direction
             );
+            const toggleWeaknessSort = key => setWeaknessSort(current => ({
+                key,
+                direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc'
+            }));
             const filteredStudentMisses = studentMisses.filter(item =>
                 missSubject === 'all' || item.subjectName === missSubject
             );
@@ -6056,7 +6063,7 @@
 
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</summary>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>国家試験で失点した領域に対して、過去の模試で同じ領域の問題も誤答していれば「弱点一致」、すべて正答なら「模試では正答・国試で失点」とします。領域は科目・SET番号順で、対応するSET番号がない領域は科目内の末尾に表示します。</p>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>国家試験で失点した領域に対して、過去の模試で同じ領域の問題も誤答していれば「弱点一致」、すべて正答なら「模試では正答・国試で失点」とします。初期表示は科目・SET番号順です。数値の見出しを押すと降順・昇順を切り替えます。「過去模試の誤答」は誤答数で並び替えます。</p>
                             {analysis.weaknessByArea.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>出典マッピングと解答記録の両方がある失点データはありません。</p>
                             ) : (
@@ -6068,10 +6075,23 @@
                                             {analysisSubjects.map(subjectName => <option key={subjectName} value={subjectName}>{subjectName}</option>)}
                                         </select>
                                     </label>
+                                    {weaknessSort.key && <button type="button" onClick={() => setWeaknessSort({ key: null, direction: 'desc' })} style={{ marginBottom: '12px' }}>科目・SET番号順に戻す</button>}
                                     {filteredWeaknessByArea.length === 0 ? <p style={{ color: '#607d8b' }}>選択した科目に該当する失点領域はありません。</p> : <div style={{ overflowX: 'auto' }}>
                                     <table style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', fontSize: '13px' }}>
                                         <thead><tr style={{ background: '#f3e5f5' }}>
-                                            {['科目', 'SET番号', '大項目 ＞ 中項目', '国試失点件数', '弱点一致', '模試では正答', '過去模試の誤答'].map(label => <th key={label} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
+                                            {['科目', 'SET番号', '大項目 ＞ 中項目'].map(label => <th key={label} scope="col" style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
+                                            {[
+                                                { key: 'nationalMisses', label: '国試失点件数' },
+                                                { key: 'weakAgreement', label: '弱点一致' },
+                                                { key: 'weakMismatch', label: '模試では正答' },
+                                                { key: 'priorIncorrect', label: '過去模試の誤答' }
+                                            ].map(({ key, label }) => (
+                                                <th key={key} scope="col" aria-sort={weaknessSort.key === key ? weaknessSort.direction === 'asc' ? 'ascending' : 'descending' : 'none'} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>
+                                                    <button type="button" onClick={() => toggleWeaknessSort(key)} style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}>
+                                                        {label} {weaknessSort.key === key ? weaknessSort.direction === 'asc' ? '▲' : '▼' : '⇅'}
+                                                    </button>
+                                                </th>
+                                            ))}
                                         </tr></thead>
                                         <tbody>{filteredWeaknessByArea.map(area => (
                                             <tr key={area.key}>
@@ -6096,6 +6116,18 @@
                             {analysis.compositionMatrix.subjects.length === 0 ? <p style={{ color: '#607d8b' }}>出典マッピングと解答記録から分類できる出題領域がありません。</p> : analysis.compositionMatrix.subjects.map(subject => (
                                 <details key={subject.subjectName} style={{ marginBottom: '8px' }}>
                                     <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>{subject.subjectName}</summary>
+                                    {subject.diagnostics.length > 0 && <details style={{ marginTop: '8px', color: '#6d4c41', fontSize: '12px' }}>
+                                        <summary style={{ cursor: 'pointer', fontWeight: '600' }}>出題数が不確定な原因・問題番号</summary>
+                                        {subject.diagnostics.map(({ examName, issues }, index) => (
+                                            <div key={index} style={{ margin: '8px 0' }}>
+                                                <strong>{examName}</strong>
+                                                {issues.outsideLayout.length > 0 && <div>登録された問題範囲外の解答記録: {issues.outsideLayout.join('、')}</div>}
+                                                {issues.missingRecord.length > 0 && <div>解答記録を確認できない問題: {issues.missingRecord.join('、')}</div>}
+                                                {issues.unmapped.length > 0 && <div>大項目・中項目の出典マッピングを確認できない問題: {issues.unmapped.map(item => `${item.questionNumber}（出典: ${item.source || '未設定'}）`).join('、')}</div>}
+                                                {issues.missingMiddle.length > 0 && <div>中項目を確認できない問題: {issues.missingMiddle.join('、')}</div>}
+                                            </div>
+                                        ))}
+                                    </details>}
                                     <div style={{ overflowX: 'auto', marginTop: '8px' }}>
                                             <table style={{ width: '100%', minWidth: '620px', borderCollapse: 'collapse', fontSize: '12px' }}>
                                                 <thead><tr style={{ background: '#e8f5e9' }}>

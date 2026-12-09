@@ -11,7 +11,7 @@ assert.ok(
   'Update the national-exam-analysis.js URL version to the first 12 characters of its SHA-256 hash.'
 );
 
-const { buildNationalExamAnalysis, compareSubjectNames, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
+const { buildNationalExamAnalysis, compareSubjectNames, sortWeaknessAreas, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
 const sourceMapping = {
   必修: {
     MIDDLE_MAJOR_SET_1: '基礎',
@@ -107,10 +107,10 @@ assert.equal(analysis.examComparisons[0].subjectComposition[0].mockQuestionCount
 assert.equal(analysis.examComparisons[0].subjectRates[0].mockMeanScoreRate, 70);
 assert.equal(analysis.examComparisons[0].subjectRates[0].nationalMeanScoreRate, 60);
 assert.equal(analysis.examComparisons[0].subjectRates[0].correlation, 1);
-assert.deepEqual(analysis.compositionMatrix.exams, ['第3回模擬試験', '第XX回国家試験']);
+assert.deepEqual(analysis.compositionMatrix.exams, ['第XX回国家試験', '第3回模擬試験']);
 assert.deepEqual(analysis.compositionMatrix.subjects[0].rows[0].counts, [
-  { count: 1, incomplete: false },
-  { count: 2, incomplete: false }
+  { count: 2, incomplete: false },
+  { count: 1, incomplete: false }
 ]);
 
 const areaMapping = {
@@ -146,16 +146,16 @@ const matrixAnalysis = buildNationalExamAnalysis({
   }),
   isQuestionCorrect
 });
-assert.deepEqual(matrixAnalysis.compositionMatrix.exams, ['第3回模擬試験', '第3回模擬試験', '第XX回国家試験']);
+assert.deepEqual(matrixAnalysis.compositionMatrix.exams, ['第XX回国家試験', '第3回模擬試験', '第3回模擬試験']);
 const requiredAreas = matrixAnalysis.compositionMatrix.subjects.find(subject => subject.subjectName === '必修').rows;
 assert.deepEqual(requiredAreas.find(area => area.middleName === '骨折').counts, [
-  { count: 1, incomplete: false }, { count: 0, incomplete: true }, { count: 2, incomplete: false }
+  { count: 2, incomplete: false }, { count: 1, incomplete: false }, { count: 0, incomplete: true }
 ]);
 assert.deepEqual(requiredAreas.find(area => area.middleName === '脱臼').counts, [
-  { count: 0, incomplete: false }, { count: 1, incomplete: true }, { count: 0, incomplete: false }
+  { count: 0, incomplete: false }, { count: 0, incomplete: false }, { count: 1, incomplete: true }
 ]);
 assert.deepEqual(matrixAnalysis.compositionMatrix.subjects.find(subject => subject.subjectName === '解剖学').rows[0].counts, [
-  { count: null, incomplete: false }, { count: 1, incomplete: false }, { count: null, incomplete: false }
+  { count: null, incomplete: false }, { count: null, incomplete: false }, { count: 1, incomplete: false }
 ]);
 const nationalOnly = buildNationalExamAnalysis({
   nationalExam, nationalResults: actualResults, mockExams: [], sourceMapping,
@@ -177,6 +177,64 @@ const majorOnly = buildNationalExamAnalysis({
   isQuestionCorrect
 });
 assert.deepEqual(majorOnly.compositionMatrix.subjects[0].rows[0].counts, [{ count: 2, incomplete: true }]);
+
+const judoMapping = { 柔整理論: { MIDDLE_SET_1: '骨折', MIDDLE_MAJOR_SET_2: '脱臼' } };
+const judoNational = {
+  examName: '国家試験',
+  questionLayout: [{ section: '後半', start: 68, end: 70, subject: '柔整理論' }, { section: '後半', start: 72, end: 72, subject: '柔整理論' }],
+  questionOverrides: {}
+};
+const judoMock = {
+  examName: '模試',
+  questionLayout: [{ section: '後半', start: 68, end: 68, subject: '柔整理論' }],
+  questionOverrides: {}
+};
+const judoAnalysis = buildNationalExamAnalysis({
+  nationalExam: judoNational,
+  nationalResults: [makeResult('judo', 40, 120, { 柔整理論: [
+    { questionNumber: 'B68', source: '1', isCorrect: true },
+    { questionNumber: 'B69', source: '不明', isCorrect: true },
+    { questionNumber: 'B70', source: '2', isCorrect: true },
+    { questionNumber: 'B71', source: '1', isCorrect: true }
+  ] })],
+  mockExams: [{ exam: judoMock, results: [makeResult('judo', 40, 120, { 柔整理論: [
+    { questionNumber: 'B68', source: '1', isCorrect: true }
+  ] })] }],
+  sourceMapping: judoMapping, getSourceMappingValue,
+  resolveAnalysisArea: question => question.source === '1'
+    ? { majorName: '骨折', middleName: '骨折', displaySource: '骨折 ＞ 骨折' }
+    : { majorName: '脱臼', middleName: null, displaySource: '脱臼' },
+  isQuestionCorrect
+});
+const judoSubject = judoAnalysis.compositionMatrix.subjects[0];
+assert.deepEqual(judoAnalysis.compositionMatrix.exams, ['国家試験', '模試']);
+assert.deepEqual(judoSubject.rows.find(area => area.middleName === '骨折').counts, [
+  { count: 2, incomplete: true }, { count: 1, incomplete: false }
+]);
+assert.deepEqual(judoSubject.diagnostics, [{
+  examName: '国家試験',
+  issues: {
+    outsideLayout: ['B71'],
+    missingRecord: ['B72'],
+    unmapped: [{ questionNumber: 'B69', source: '不明' }],
+    missingMiddle: ['B70']
+  }
+}]);
+
+const weaknessSortData = [
+  { id: 'a', nationalMisses: 2, weakAgreement: 1, weakMismatch: 3, priorIncorrect: 4 },
+  { id: 'b', nationalMisses: 10, weakAgreement: 5, weakMismatch: 1, priorIncorrect: 2 },
+  { id: 'c', nationalMisses: 2, weakAgreement: 2, weakMismatch: 0, priorIncorrect: 7 }
+];
+for (const key of ['nationalMisses', 'weakAgreement', 'weakMismatch', 'priorIncorrect']) {
+  const ascending = sortWeaknessAreas(weaknessSortData, key, 'asc');
+  const descending = sortWeaknessAreas(weaknessSortData, key, 'desc');
+  assert.ok(ascending.every((area, i) => i === 0 || ascending[i - 1][key] <= area[key]));
+  assert.ok(descending.every((area, i) => i === 0 || descending[i - 1][key] >= area[key]));
+}
+assert.deepEqual(sortWeaknessAreas(weaknessSortData, 'nationalMisses', 'asc').map(area => area.id), ['a', 'c', 'b']);
+assert.deepEqual(sortWeaknessAreas(weaknessSortData, null, 'desc').map(area => area.id), ['a', 'b', 'c']);
+assert.deepEqual(weaknessSortData.map(area => area.id), ['a', 'b', 'c']);
 
 const subjectOrder = ['必修', '解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハビリ医学', '一般臨床', '外科学', '整形外科', '柔整理論'];
 assert.deepEqual(
