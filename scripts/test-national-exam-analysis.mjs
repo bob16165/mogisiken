@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import '../app/national-exam-analysis.js';
+
+const analysisScript = readFileSync(new URL('../app/national-exam-analysis.js', import.meta.url));
+const analysisScriptVersion = createHash('sha256').update(analysisScript).digest('hex').slice(0, 12);
+const appHtml = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
+assert.ok(
+  appHtml.includes(`src="./national-exam-analysis.js?v=${analysisScriptVersion}"`),
+  'Update the national-exam-analysis.js URL version to the first 12 characters of its SHA-256 hash.'
+);
 
 const { buildNationalExamAnalysis, compareSubjectNames, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
 const sourceMapping = {
