@@ -224,24 +224,11 @@
         context.questionList.forEach(item => {
             if (item.excluded) return;
             if (!subjects.has(item.subjectName)) {
-                subjects.set(item.subjectName, {
-                    subjectName: item.subjectName,
-                    questionCount: 0,
-                    incompleteCount: 0,
-                    issues: { outsideLayout: [], missingRecord: [], unmapped: [], missingMiddle: [] }
-                });
+                subjects.set(item.subjectName, { subjectName: item.subjectName, questionCount: 0, incompleteCount: 0 });
             }
             const subject = subjects.get(item.subjectName);
             subject.questionCount++;
             if (!item.inLayout || !item.hasRecordedData || !item.area || !item.area.middleName) subject.incompleteCount++;
-            if (!item.inLayout) subject.issues.outsideLayout.push(item.questionNumber);
-            if (!item.hasRecordedData) {
-                subject.issues.missingRecord.push(item.questionNumber);
-            } else if (!item.area) {
-                subject.issues.unmapped.push({ questionNumber: item.questionNumber, source: item.source });
-            } else if (!item.area.middleName) {
-                subject.issues.missingMiddle.push(item.questionNumber);
-            }
             if (!item.hasRecordedData || !item.area) return;
             if (!areas.has(item.area.key)) {
                 areas.set(item.area.key, {
@@ -346,16 +333,7 @@
         });
         return {
             exams: contexts.map(context => context.exam.examName),
-            subjects: [...subjects.entries()].map(([subjectName, rows]) => ({
-                subjectName,
-                rows,
-                diagnostics: compositions.flatMap((composition, index) => {
-                    const subject = composition.subjectCounts.find(item => item.subjectName === subjectName);
-                    return subject?.incompleteCount
-                        ? [{ examName: contexts[index].exam.examName, issues: subject.issues }]
-                        : [];
-                })
-            }))
+            subjects: [...subjects.entries()].map(([subjectName, rows]) => ({ subjectName, rows }))
         };
     }
 

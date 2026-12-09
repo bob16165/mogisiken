@@ -11,6 +11,55 @@ assert.ok(
   'Update the national-exam-analysis.js URL version to the first 12 characters of its SHA-256 hash.'
 );
 
+const answerParserStart = appHtml.indexOf('// 模範解答データ読み込み（横形式）');
+const answerParserEnd = appHtml.indexOf('// 出題基準データ読み込み（横形式）', answerParserStart);
+assert.ok(answerParserStart >= 0 && answerParserEnd > answerParserStart);
+const csvParserStart = appHtml.indexOf('        function parseCsvLine(');
+const csvParserEnd = appHtml.indexOf('        // ログインコンポーネント', csvParserStart);
+assert.ok(csvParserStart >= 0 && csvParserEnd > csvParserStart);
+const parseCsvLine = new Function(`${appHtml.slice(csvParserStart, csvParserEnd)}\nreturn parseCsvLine;`)();
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const parseAnswerFile = new AsyncFunction(
+  'answersFile', 'readFileAsText', 'parseCsvLine',
+  `${appHtml.slice(answerParserStart, answerParserEnd)}\nreturn correctAnswersMap;`
+);
+const answerHeaders = ['模範解答前半', 'Q1', '模範解答後半', ...Array.from({ length: 122 }, (_, index) => `Q${index + 1}`)];
+const answerValues = ['', '4', '', ...Array.from({ length: 122 }, (_, index) => index === 121 ? '3' : '1')];
+for (const newline of ['\n', '\r\n']) {
+  const parsed = await parseAnswerFile({}, async () => `${answerHeaders.join(',')}${newline}${answerValues.join(',')}${newline}`, parseCsvLine);
+  assert.equal(parsed.Q1, 4);
+  assert.equal(parsed.B1, 1);
+  assert.equal(parsed.B122, 3);
+}
+const quotedValues = [...answerValues];
+quotedValues[3] = '"1,3"';
+quotedValues[4] = '4';
+const quotedAnswers = await parseAnswerFile({}, async () => `${answerHeaders.join(',')}\r\n${quotedValues.join(',')}\r\n`, parseCsvLine);
+assert.deepEqual(quotedAnswers.B1, [1, 3]);
+assert.equal(quotedAnswers.B2, 4);
+assert.equal(quotedAnswers.B122, 3);
+
+const detailsStart = appHtml.indexOf('                        Object.entries(answersBySubject).forEach(');
+const detailsEnd = appHtml.indexOf('                        students.push({', detailsStart);
+assert.ok(detailsStart >= 0 && detailsEnd > detailsStart);
+const makeQuestionDetails = new Function(
+  'answersBySubject', 'correctAnswersMap', 'sourcesMap', 'answersFile',
+  `const questionDetails = {}, scores = {};
+   const parseUserAnswer = value => Number(value);
+   const isAnswerCorrect = (a, b) => a === b;
+   ${appHtml.slice(detailsStart, detailsEnd)}
+   return { questionDetails, scores };`
+);
+const lastAnswer = { 柔整理論: [{ answers: ['3'], startQ: 122, prefix: 'B' }] };
+const recorded = makeQuestionDetails(lastAnswer, quotedAnswers, { B122: '1-1' }, {});
+assert.deepEqual(recorded.questionDetails.柔整理論, [
+  { questionNumber: 'B122', userAnswer: 3, correctAnswer: 3, source: '1-1' }
+]);
+assert.equal(recorded.scores.柔整理論, 1);
+assert.throws(() => makeQuestionDetails(lastAnswer, {}, {}, {}), /B122.*模範解答/);
+assert.doesNotThrow(() => makeQuestionDetails(lastAnswer, {}, {}, null));
+assert.doesNotThrow(() => makeQuestionDetails({ 柔整理論: [{ answers: [''], startQ: 122, prefix: 'B' }] }, {}, {}, {}));
+
 const { buildNationalExamAnalysis, compareSubjectNames, sortWeaknessAreas, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
 const sourceMapping = {
   必修: {
@@ -211,16 +260,6 @@ assert.deepEqual(judoAnalysis.compositionMatrix.exams, ['国家試験', '模試'
 assert.deepEqual(judoSubject.rows.find(area => area.middleName === '骨折').counts, [
   { count: 2, incomplete: true }, { count: 1, incomplete: false }
 ]);
-assert.deepEqual(judoSubject.diagnostics, [{
-  examName: '国家試験',
-  issues: {
-    outsideLayout: ['B71'],
-    missingRecord: ['B72'],
-    unmapped: [{ questionNumber: 'B69', source: '不明' }],
-    missingMiddle: ['B70']
-  }
-}]);
-
 const weaknessSortData = [
   { id: 'a', nationalMisses: 2, weakAgreement: 1, weakMismatch: 3, priorIncorrect: 4 },
   { id: 'b', nationalMisses: 10, weakAgreement: 5, weakMismatch: 1, priorIncorrect: 2 },
