@@ -5864,7 +5864,7 @@
             return (
                 <div style={{ minHeight: '100vh', background: '#f4f7fa' }}>
                     <header style={{ background: 'white', borderBottom: '1px solid #e0e6ea', padding: '16px 24px' }}>
-                        <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                        <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                             <div>
                                 <h1 style={{ margin: 0, color: '#263238', fontSize: '22px' }}>国家試験と模擬試験の整合性分析</h1>
                                 <p style={{ margin: '5px 0 0', color: '#607d8b', fontSize: '13px' }}>{currentExam.examName} ・ 国家試験結果のある学生のみを対象</p>
@@ -5872,7 +5872,7 @@
                             <button type="button" onClick={onBack} style={{ padding: '10px 14px', border: '1px solid #cfd8dc', borderRadius: '7px', background: 'white', color: '#37474f', fontWeight: '600', cursor: 'pointer' }}>← 結果画面に戻る</button>
                         </div>
                     </header>
-                    <main style={{ maxWidth: '1400px', margin: '0 auto', padding: '22px 20px 40px', display: 'grid', gap: '16px' }}>
+                    <main style={{ maxWidth: '1400px', margin: '0 auto', padding: '22px 20px 40px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' }}>
                         {!analysis.isValidOfficialLayout && (
                             <div role="alert" style={{ padding: '14px 16px', background: '#fff3e0', color: '#8d4b00', border: '1px solid #ffcc80', borderRadius: '8px' }}>
                                 合否の正式判定には必修50点・一般200点の満点が必要です。国家試験の問題範囲と登録データを確認してください。合否判定できない結果は精度集計から除外しています。
@@ -5895,38 +5895,6 @@
                         </details>
 
                         <details open style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
-                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>合否予測の判定区分（TP・FP・FN・TN）と学生一覧</summary>
-                            <p style={{ margin: '0 0 10px', color: '#455a64', fontSize: '13px', lineHeight: 1.7 }}>
-                                模試の合否予測と国家試験の実際の合否を比べた区分です。TP：合格を的中、FP：合格と予測したが不合格、FN：不合格と予測したが合格、TN：不合格を的中。科目や出題領域の弱点区分ではありません。
-                            </p>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>
-                                模試は必修80%以上かつ一般60%以上で合格予測とします。国家試験または選択した模試の結果がない学生と、合否を判定できない学生は含めません。
-                            </p>
-                            {!predictionExam ? <p style={{ color: '#607d8b' }}>国家試験より前に登録された模擬試験がありません。</p> : <>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', fontSize: '13px', fontWeight: '600' }}>
-                                    対象の模試
-                                    <select value={analysis.examComparisons[selectedPredictionExam] ? selectedPredictionExam : 0} onChange={event => setSelectedPredictionExam(Number(event.target.value))} style={{ padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
-                                        {analysis.examComparisons.map((exam, index) => <option key={index} value={index}>{exam.examName}</option>)}
-                                    </select>
-                                    <span>{predictionExam.predictionCount}名</span>
-                                </label>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                                    {confusionGroups.map(group => (
-                                        <div key={group.key} style={{ minHeight: '90px', padding: '10px', border: '1px solid #dce3e8', borderRadius: '6px', background: group.background }}>
-                                            <strong style={{ color: group.color }}>{group.label}（{predictionExam.confusionStudents[group.key].length}名）</strong>
-                                            <div style={{ margin: '3px 0 7px', fontSize: '12px', color: '#455a64' }}>{group.description}</div>
-                                            {predictionExam.confusionStudents[group.key].length === 0
-                                                ? <span style={{ color: '#78909c', fontSize: '12px' }}>該当者なし</span>
-                                                : predictionExam.confusionStudents[group.key].map(student => (
-                                                    <div key={student.studentId} style={{ fontSize: '12px', overflowWrap: 'anywhere' }}>{student.studentId}　{student.studentName}</div>
-                                                ))}
-                                        </div>
-                                    ))}
-                                </div>
-                            </>}
-                        </details>
-
-                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>模試ごとの推移・相関・合否予測精度</summary>
                             <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px' }}>同一学籍番号で照合できる受験者のみを使用。模試の予測は必修80%以上かつ一般60%以上で判定します。</p>
                             {analysis.examComparisons.length === 0 ? (
@@ -5966,27 +5934,78 @@
                             )}
                         </details>
 
+                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>合否予測の判定区分（TP・FP・FN・TN）と学生一覧</summary>
+                            <p style={{ margin: '0 0 10px', color: '#455a64', fontSize: '13px', lineHeight: 1.7 }}>
+                                模試の合否予測と国家試験の実際の合否を比べた区分です。TP：合格を的中、FP：合格と予測したが不合格、FN：不合格と予測したが合格、TN：不合格を的中。科目や出題領域の弱点区分ではありません。
+                            </p>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>
+                                模試は必修80%以上かつ一般60%以上で合格予測とします。国家試験または選択した模試の結果がない学生と、合否を判定できない学生は含めません。
+                            </p>
+                            {!predictionExam ? <p style={{ color: '#607d8b' }}>国家試験より前に登録された模擬試験がありません。</p> : <>
+                                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', fontSize: '13px', fontWeight: '600' }}>
+                                    対象の模試
+                                    <select value={analysis.examComparisons[selectedPredictionExam] ? selectedPredictionExam : 0} onChange={event => setSelectedPredictionExam(Number(event.target.value))} style={{ padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                        {analysis.examComparisons.map((exam, index) => <option key={index} value={index}>{exam.examName}</option>)}
+                                    </select>
+                                    <span>{predictionExam.predictionCount}名</span>
+                                </label>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                                    {confusionGroups.map(group => (
+                                        <div key={group.key} style={{ minHeight: '90px', padding: '10px', border: '1px solid #dce3e8', borderRadius: '6px', background: group.background }}>
+                                            <strong style={{ color: group.color }}>{group.label}（{predictionExam.confusionStudents[group.key].length}名）</strong>
+                                            <div style={{ margin: '3px 0 7px', fontSize: '12px', color: '#455a64' }}>{group.description}</div>
+                                            {predictionExam.confusionStudents[group.key].length === 0
+                                                ? <span style={{ color: '#78909c', fontSize: '12px' }}>該当者なし</span>
+                                                : predictionExam.confusionStudents[group.key].map(student => (
+                                                    <div key={student.studentId} style={{ fontSize: '12px', overflowWrap: 'anywhere' }}>{student.studentId}　{student.studentName}</div>
+                                                ))}
+                                        </div>
+                                    ))}
+                                </div>
+                            </>}
+                        </details>
+
                         {hiddenExamComparisons.length > 0 && (
                             <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                                 <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>学生に非公開の試験との散布図・回帰誤差</summary>
                                 <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>
-                                    模試得点率を横軸、国家試験得点率を縦軸に表示します。MAE/RMSEは1人ずつ除外して回帰した検証誤差（パーセントポイント）、順位相関はSpearmanのρです。
+                                    横軸は非公開試験、縦軸は国家試験の総合得点率です。国家試験の合否を判定でき、両方の試験の得点率が確認できる学生を表示します。
                                 </p>
                                 {hiddenExamComparisons.map((exam, index) => {
                                     const plot = { left: 48, right: 400, top: 16, bottom: 244 };
                                     const plotX = value => plot.left + Math.max(0, Math.min(100, value)) / 100 * (plot.right - plot.left);
-                                    const plotY = value => plot.bottom - Math.max(0, Math.min(100, value)) / 100 * (plot.bottom - plot.top);
-                                    const regressionY = value => plotY((exam.regression.slope || 0) * value + (exam.regression.intercept || 0));
+                                    const plotY = value => plot.bottom - value / 100 * (plot.bottom - plot.top);
+                                    const regressionY = value => plotY(exam.regression.slope * value + exam.regression.intercept);
                                     return (
-                                        <details key={`hidden-exam-scatter-${index}`} style={{ marginBottom: '8px' }}>
+                                        <details key={`hidden-exam-scatter-${index}`} style={{ marginBottom: '8px', padding: '10px', border: '1px solid #e0e6ea', borderRadius: '6px' }}>
                                             <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>{exam.examName}（{exam.scatterPairs.length}名）</summary>
-                                            <p style={{ margin: '8px 0', color: '#455a64', fontSize: '13px' }}>
-                                                LOOCV MAE: {exam.regression.mae === null ? '—' : `${exam.regression.mae} pt`} ・ RMSE: {exam.regression.rmse === null ? '—' : `${exam.regression.rmse} pt`}（{exam.regression.errorCount}名分） ・ Spearman ρ: {correlation(exam.rankCorrelation)}
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '12px' }}>
+                                                {[
+                                                    { label: '平均誤差 MAE', value: exam.regression.mae === null ? '—' : `${exam.regression.mae} pt` },
+                                                    { label: '回帰誤差 RMSE', value: exam.regression.rmse === null ? '—' : `${exam.regression.rmse} pt` },
+                                                    { label: '順位相関 Spearman ρ', value: correlation(exam.rankCorrelation) }
+                                                ].map(metric => (
+                                                    <div key={metric.label} style={{ minWidth: '150px', padding: '8px 12px', background: '#f3f7fa', borderRadius: '6px' }}>
+                                                        <div style={{ fontSize: '12px', color: '#546e7a' }}>{metric.label}</div>
+                                                        <strong style={{ display: 'block', marginTop: '4px', fontSize: '18px', color: '#263238' }}>{metric.value}</strong>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <p style={{ margin: '8px 0', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>
+                                                MAEは平均的な予測のずれ、RMSEは大きなずれをより重視した誤差です。どちらも小さいほど予測が実績に近く、1人ずつ除外して検証しています（{exam.regression.errorCount}名分、単位は得点率のポイント）。順位相関は1に近いほど順位が似ています。—は算出できない場合です。
                                             </p>
                                             {exam.scatterPairs.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>両方の試験を受験した学生がいません。</p> : (
-                                                <svg viewBox="0 0 420 285" role="img" aria-label={`${exam.examName}と国家試験の得点率散布図`} style={{ width: 'min(100%, 560px)', height: 'auto', display: 'block' }}>
+                                                <>
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', color: '#455a64', fontSize: '12px', margin: '12px 0 4px' }}>
+                                                    <span><span style={{ color: '#1976d2' }}>●</span> 学生1人</span>
+                                                    <span><span style={{ color: '#78909c' }}>━</span> 両試験が同じ得点率</span>
+                                                    {exam.regression.slope !== null && <span><span style={{ color: '#ef6c00' }}>━</span> 全対象者による回帰直線</span>}
+                                                </div>
+                                                <div style={{ overflowX: 'auto' }}>
+                                                <svg viewBox="0 0 420 285" role="img" aria-label={`${exam.examName}と国家試験の得点率散布図。学生ごとの値は下の一覧で確認できます。`} style={{ width: '100%', minWidth: '480px', maxWidth: '760px', height: 'auto', display: 'block', background: '#fff' }}>
                                                     <defs><clipPath id={`hidden-exam-plot-${index}`}><rect x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} /></clipPath></defs>
-                                                    {[0, 25, 50, 75, 100].map(tick => (
+                                                    {[0, 20, 40, 60, 80, 100].map(tick => (
                                                         <g key={tick}>
                                                             <line x1={plot.left} x2={plot.right} y1={plotY(tick)} y2={plotY(tick)} stroke="#e0e6ea" />
                                                             <line x1={plotX(tick)} x2={plotX(tick)} y1={plot.top} y2={plot.bottom} stroke="#e0e6ea" />
@@ -5996,19 +6015,35 @@
                                                     ))}
                                                     <line x1={plot.left} x2={plot.left} y1={plot.top} y2={plot.bottom} stroke="#546e7a" />
                                                     <line x1={plot.left} x2={plot.right} y1={plot.bottom} y2={plot.bottom} stroke="#546e7a" />
+                                                    <line x1={plot.left} y1={plotY(0)} x2={plot.right} y2={plotY(100)} stroke="#90a4ae" strokeWidth="1.5" strokeDasharray="4 3" />
                                                     {exam.regression.slope !== null && (
                                                         <line x1={plot.left} y1={regressionY(0)} x2={plot.right} y2={regressionY(100)} stroke="#ef6c00" strokeWidth="2" clipPath={`url(#hidden-exam-plot-${index})`} />
                                                     )}
-                                                    <g clipPath={`url(#hidden-exam-plot-${index})`}>
+                                                    <g>
                                                         {exam.scatterPairs.map(pair => (
-                                                            <circle key={pair.studentId} cx={plotX(pair.x)} cy={plotY(pair.y)} r="4" fill="#1976d2" fillOpacity="0.75">
-                                                                <title>{pair.studentName}（{pair.studentId}）: 模試 {pair.x}%、国家試験 {pair.y}%</title>
+                                                            <circle key={pair.studentId} cx={plotX(pair.x)} cy={plotY(Math.max(0, Math.min(100, pair.y)))} r="4" fill="#1976d2" fillOpacity="0.75" stroke="#fff" strokeWidth="0.5">
+                                                                <title>{`${pair.studentName}（${pair.studentId}）: 非公開試験 ${pair.x}%、国家試験 ${pair.y}%`}</title>
                                                             </circle>
                                                         ))}
                                                     </g>
                                                     <text x={(plot.left + plot.right) / 2} y="278" textAnchor="middle" fontSize="11" fill="#37474f">非公開試験 得点率（%）</text>
                                                     <text x="12" y={(plot.top + plot.bottom) / 2} textAnchor="middle" fontSize="11" fill="#37474f" transform={`rotate(-90 12 ${(plot.top + plot.bottom) / 2})`}>国家試験 得点率（%）</text>
                                                 </svg>
+                                                </div>
+                                                <p style={{ margin: '4px 0', color: '#78909c', fontSize: '11px' }}>画面が狭い場合、グラフは横にスクロールできます。</p>
+                                                <details style={{ marginTop: '8px', fontSize: '13px' }}>
+                                                    <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>学生ごとの得点率一覧（{exam.scatterPairs.length}名）</summary>
+                                                    <p style={{ color: '#607d8b', fontSize: '12px' }}>同じ位置に重なる学生も一覧で確認できます。</p>
+                                                    <div style={{ overflowX: 'auto' }}>
+                                                        <table style={{ borderCollapse: 'collapse', minWidth: '440px', fontSize: '12px' }}>
+                                                            <thead><tr style={{ background: '#eaf2f8' }}>{['学籍番号', '氏名', '非公開試験', '国家試験'].map(label => <th key={label} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}</tr></thead>
+                                                            <tbody>{exam.scatterPairs.map(pair => (
+                                                                <tr key={pair.studentId}>{[pair.studentId, pair.studentName, percent(pair.x), percent(pair.y)].map((value, cellIndex) => <td key={cellIndex} style={{ padding: '8px 12px', borderBottom: '1px solid #edf1f3' }}>{value}</td>)}</tr>
+                                                            ))}</tbody>
+                                                        </table>
+                                                    </div>
+                                                </details>
+                                                </>
                                             )}
                                         </details>
                                     );
