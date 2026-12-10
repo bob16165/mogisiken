@@ -328,12 +328,29 @@
                         count: subject ? composition.areas.find(item => item.key === area.key)?.questionCount || 0 : null,
                         incomplete: !!subject?.incompleteCount
                     };
-                })
+                }),
+                mockCoverageRate: contexts.length > 1 && compositions[0].areas.some(item => item.key === area.key)
+                    ? compositions.slice(1).some(composition => composition.areas.some(item => item.key === area.key)) ? 100 : 0
+                    : null
             });
         });
         return {
             exams: contexts.map(context => context.exam.examName),
-            subjects: [...subjects.entries()].map(([subjectName, rows]) => ({ subjectName, rows }))
+            subjects: [...subjects.entries()].map(([subjectName, rows]) => {
+                const nationalAreas = rows.filter(area => area.counts[0]?.count > 0);
+                const coveredAreaCount = nationalAreas.filter(area => area.mockCoverageRate === 100).length;
+                return {
+                    subjectName,
+                    rows,
+                    mockCoverage: {
+                        coveredAreaCount,
+                        totalAreaCount: nationalAreas.length,
+                        rate: nationalAreas.length > 0
+                            ? Math.round(coveredAreaCount / nationalAreas.length * 1000) / 10
+                            : null
+                    }
+                };
+            })
         };
     }
 
@@ -546,17 +563,38 @@
                 falseNegative: [],
                 trueNegative: []
             };
+            const confusionScores = {
+                truePositive: [],
+                falsePositive: [],
+                falseNegative: [],
+                trueNegative: []
+            };
             const confusion = predictionPairs.reduce((summary, pair) => {
                 const key = pair.mockPrediction
                     ? pair.passStatus.passed ? 'truePositive' : 'falsePositive'
                     : pair.passStatus.passed ? 'falseNegative' : 'trueNegative';
                 summary[key]++;
+                if (Number.isFinite(pair.mockResult.totalScore)) {
+                    confusionScores[key].push(pair.mockResult.totalScore);
+                }
                 confusionStudents[key].push({
                     studentId: pair.nationalResult.studentId,
                     studentName: pair.nationalResult.studentName || String(pair.nationalResult.studentId)
                 });
                 return summary;
             }, { truePositive: 0, falsePositive: 0, falseNegative: 0, trueNegative: 0 });
+            const confusionScoreStats = Object.fromEntries(Object.entries(confusionScores).map(([key, scores]) => {
+                const mean = scores.length > 0
+                    ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+                    : null;
+                return [key, {
+                    count: scores.length,
+                    mean: mean === null ? null : Math.round(mean * 10) / 10,
+                    standardDeviation: mean === null
+                        ? null
+                        : Math.round(Math.sqrt(scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length) * 10) / 10
+                }];
+            }));
             const subjectNames = [...new Set(pairs.flatMap(pair => [
                 ...Object.keys(pair.mockResult.subjects || {}),
                 ...Object.keys(pair.nationalResult.subjects || {})
@@ -644,6 +682,7 @@
                 studentHiddenExam: !!context.exam.hideCorrectAnswer,
                 confusion,
                 confusionStudents,
+                confusionScoreStats,
                 subjectRates,
                 scatterPairs,
                 regression: getRegressionSummary(scatterPairs),
