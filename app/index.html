@@ -136,7 +136,7 @@
 <body>
     <div id="root"></div>
 
-    <script type="module" src="./national-exam-analysis.js?v=64af261922d8"></script>
+    <script type="module" src="./national-exam-analysis.js?v=f233414f7773"></script>
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
         const { isNationalExam, getPassStatus, compareSubjectNames, sortWeaknessAreas, buildNationalExamAnalysis } = window.NationalExamAnalysis;
@@ -5862,6 +5862,14 @@
             ])].sort((a, b) => a.localeCompare(b, 'ja'));
             const percent = value => value === null || value === undefined ? '—' : `${value}%`;
             const correlation = value => value === null || value === undefined ? '—' : value.toFixed(3);
+            const scorePoints = value => value === null ? '—' : `${value}点`;
+            const rateChange = value => value === null ? '—' : `${value > 0 ? '+' : ''}${value}ポイント`;
+            const rateDifference = (passedRate, failedRate) => passedRate === null || failedRate === null
+                ? '—'
+                : `${passedRate - failedRate > 0 ? '+' : ''}${(passedRate - failedRate).toFixed(1)}ポイント`;
+            const areaAccuracy = group => group.questionCount > 0
+                ? `${percent(group.correctRate)}（${group.correctCount}/${group.questionCount}問）`
+                : '—';
             const scoreRate = (score, maxScore) => maxScore > 0
                 ? Math.round(score / maxScore * 1000) / 10
                 : null;
@@ -5985,6 +5993,107 @@
                                     ))}
                                 </div>
                             </>}
+                        </details>
+
+                        <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
+                            <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>合格者・不合格者の成績差分析</summary>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>
+                                国家試験の正式な合否で学生を分け、受験した模試の成績を比較します。模試平均は合否別に集計し、初回比は各群の初回模試からの総合得点率の変化です。科目別は学生・模試ごとの得点率を平均し、大項目・中項目別は登録済み問題の正答率を集計します。
+                            </p>
+                            {analysis.passFailPerformance.examTrends.length === 0 ? (
+                                <p style={{ color: '#607d8b' }}>比較できる模擬試験がありません。</p>
+                            ) : (
+                                <div style={{ overflowX: 'auto' }}>
+                                    <table style={{ width: '100%', minWidth: '1050px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                                        <thead><tr style={{ background: '#eaf2f8' }}>
+                                            {['模試', '国試合否', '人数', '平均総合点', '総合得点率', '必修得点率', '一般得点率', '総合得点率の初回比'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}
+                                        </tr></thead>
+                                        <tbody>{analysis.passFailPerformance.examTrends.flatMap(trend => [
+                                            { key: 'passed', label: '合格者', background: '#f1f8e9' },
+                                            { key: 'failed', label: '不合格者', background: '#fff3e0' }
+                                        ].map(group => {
+                                            const stats = trend[group.key];
+                                            return (
+                                                <tr key={`${trend.examName}-${group.key}`} style={{ background: group.background }}>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{trend.examName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{group.label}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{stats.studentCount}名</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{scorePoints(stats.meanTotalScore)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{percent(stats.meanTotalScoreRate)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{percent(stats.meanRequiredScoreRate)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{percent(stats.meanGeneralScoreRate)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{rateChange(stats.changeFromFirstRate)}</td>
+                                                </tr>
+                                            );
+                                        }))}</tbody>
+                                    </table>
+                                </div>
+                            )}
+                            <details style={{ marginTop: '10px' }}>
+                                <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>科目別正答率</summary>
+                                {analysis.passFailPerformance.subjectRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>比較可能な科目別得点データがありません。</p> : (
+                                    <div style={{ overflowX: 'auto', marginTop: '8px' }}>
+                                        <table style={{ width: '100%', minWidth: '680px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                                            <thead><tr style={{ background: '#e8f5e9' }}>
+                                                {['科目', '合格者平均正答率', '不合格者平均正答率', '差（合格者−不合格者）', '合格者受験数', '不合格者受験数'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #dce8df' }}>{label}</th>)}
+                                            </tr></thead>
+                                            <tbody>{analysis.passFailPerformance.subjectRates.map(subject => (
+                                                <tr key={subject.subjectName}>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{subject.subjectName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{percent(subject.passed.meanScoreRate)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{percent(subject.failed.meanScoreRate)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{rateDifference(subject.passed.meanScoreRate, subject.failed.meanScoreRate)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{subject.passed.studentExamCount}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{subject.failed.studentExamCount}</td>
+                                                </tr>
+                                            ))}</tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </details>
+                            <details style={{ marginTop: '10px' }}>
+                                <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>大項目別正答率</summary>
+                                {analysis.passFailPerformance.majorRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>比較可能な大項目別解答データがありません。</p> : (
+                                    <div style={{ overflowX: 'auto', marginTop: '8px' }}>
+                                        <table style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                                            <thead><tr style={{ background: '#fff3e0' }}>
+                                                {['科目', '大項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #f0dfc8' }}>{label}</th>)}
+                                            </tr></thead>
+                                            <tbody>{analysis.passFailPerformance.majorRates.map(area => (
+                                                <tr key={area.key}>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{area.subjectName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{area.majorName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{areaAccuracy(area.passed)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{areaAccuracy(area.failed)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
+                                                </tr>
+                                            ))}</tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </details>
+                            <details style={{ marginTop: '10px' }}>
+                                <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>中項目別正答率</summary>
+                                {analysis.passFailPerformance.middleRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>比較可能な中項目別解答データがありません。</p> : (
+                                    <div style={{ overflowX: 'auto', marginTop: '8px' }}>
+                                        <table style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                                            <thead><tr style={{ background: '#f3e5f5' }}>
+                                                {['科目', '大項目', '中項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
+                                            </tr></thead>
+                                            <tbody>{analysis.passFailPerformance.middleRates.map(area => (
+                                                <tr key={area.key}>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.majorName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.middleName}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.passed)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.failed)}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
+                                                </tr>
+                                            ))}</tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </details>
                         </details>
 
                         {hiddenExamComparisons.length > 0 && (

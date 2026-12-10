@@ -166,6 +166,50 @@ assert.equal(analysis.examComparisons[0].subjectComposition[0].mockQuestionCount
 assert.equal(analysis.examComparisons[0].subjectRates[0].mockMeanScoreRate, 70);
 assert.equal(analysis.examComparisons[0].subjectRates[0].nationalMeanScoreRate, 60);
 assert.equal(analysis.examComparisons[0].subjectRates[0].correlation, 1);
+assert.deepEqual(analysis.passFailPerformance.examTrends[0].passed, {
+  studentCount: 1,
+  meanTotalScore: 205,
+  meanTotalScoreRate: 82,
+  meanRequiredScoreRate: 90,
+  meanGeneralScoreRate: 80,
+  changeFromFirstRate: null
+});
+assert.deepEqual(analysis.passFailPerformance.examTrends[0].failed, {
+  studentCount: 1,
+  meanTotalScore: 135,
+  meanTotalScoreRate: 54,
+  meanRequiredScoreRate: 70,
+  meanGeneralScoreRate: 50,
+  changeFromFirstRate: null
+});
+assert.deepEqual(analysis.passFailPerformance.subjectRates[0], {
+  subjectName: '解剖学',
+  passed: { studentExamCount: 1, meanScoreRate: 80 },
+  failed: { studentExamCount: 1, meanScoreRate: 60 }
+});
+assert.deepEqual(analysis.passFailPerformance.majorRates[0].passed, {
+  correctCount: 1, questionCount: 1, correctRate: 100
+});
+assert.deepEqual(analysis.passFailPerformance.majorRates[0].failed, {
+  correctCount: 0, questionCount: 1, correctRate: 0
+});
+assert.deepEqual(analysis.passFailPerformance.middleRates[0].passed, {
+  correctCount: 1, questionCount: 1, correctRate: 100
+});
+const trendAnalysis = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: actualResults,
+  mockExams: [
+    { exam: mockExam, results: mockResults },
+    {
+      exam: { ...mockExam, examName: '第4回模擬試験' },
+      results: [makeResult('student-a', 50, 170), makeResult('student-b', 40, 110)]
+    }
+  ],
+  sourceMapping, getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+assert.equal(trendAnalysis.passFailPerformance.examTrends[1].passed.changeFromFirstRate, 6);
+assert.equal(trendAnalysis.passFailPerformance.examTrends[1].failed.changeFromFirstRate, 6);
 assert.deepEqual(analysis.compositionMatrix.exams, ['第XX回国家試験', '第3回模擬試験']);
 assert.deepEqual(analysis.compositionMatrix.subjects[0].rows[0].counts, [
   { count: 2, incomplete: false },
@@ -346,6 +390,9 @@ const nationalOnly = buildNationalExamAnalysis({
 assert.deepEqual(nationalOnly.compositionMatrix.exams, ['第XX回国家試験']);
 assert.deepEqual(nationalOnly.compositionMatrix.subjects[0].rows[0].counts, [{ count: 2, incomplete: false }]);
 assert.equal(nationalOnly.compositionMatrix.subjects[0].rows[0].mockCoverageRate, null);
+assert.deepEqual(nationalOnly.passFailPerformance, {
+  examTrends: [], subjectRates: [], majorRates: [], middleRates: []
+});
 const partialLayout = buildNationalExamAnalysis({
   nationalExam: { ...nationalExam, questionLayout: [] },
   nationalResults: actualResults,

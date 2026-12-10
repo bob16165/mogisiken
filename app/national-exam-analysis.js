@@ -30,6 +30,13 @@
         return result?.subjects?.[metric]?.scoreRate ?? null;
     }
 
+    function getMean(values) {
+        const validValues = values.filter(Number.isFinite);
+        return validValues.length > 0
+            ? Math.round(validValues.reduce((sum, value) => sum + value, 0) / validValues.length * 10) / 10
+            : null;
+    }
+
     function getQuestionKey(subjectName, questionNumber) {
         return JSON.stringify([subjectName, String(questionNumber)]);
     }
@@ -429,6 +436,134 @@
         };
     }
 
+    function buildPassFailPerformance(mockContexts, participants, isQuestionCorrect, subjectOrder) {
+        const examTrends = mockContexts.map(context => {
+            const records = participants.flatMap(({ result, passStatus }) => {
+                const mockResult = context.resultByStudentId.get(String(result.studentId));
+                return mockResult ? [{ mockResult, passed: passStatus.passed }] : [];
+            });
+            const summarize = passed => {
+                const groupResults = records.filter(item => item.passed === passed).map(item => item.mockResult);
+                return {
+                    studentCount: groupResults.length,
+                    meanTotalScore: getMean(groupResults.map(result => result.totalScore)),
+                    meanTotalScoreRate: getMean(groupResults.map(result => getScoreRate(result, 'total'))),
+                    meanRequiredScoreRate: getMean(groupResults.map(result => getScoreRate(result, 'required'))),
+                    meanGeneralScoreRate: getMean(groupResults.map(result => getScoreRate(result, 'general')))
+                };
+            };
+            return {
+                examName: context.exam.examName,
+                passed: summarize(true),
+                failed: summarize(false)
+            };
+        });
+        const firstTotalRates = { passed: null, failed: null };
+        const examTrendsWithChange = examTrends.map(trend => {
+            const getChange = group => {
+                const currentRate = trend[group].meanTotalScoreRate;
+                if (currentRate === null) return null;
+                if (firstTotalRates[group] === null) {
+                    firstTotalRates[group] = currentRate;
+                    return null;
+                }
+                return Math.round((currentRate - firstTotalRates[group]) * 10) / 10;
+            };
+            return {
+                ...trend,
+                passed: { ...trend.passed, changeFromFirstRate: getChange('passed') },
+                failed: { ...trend.failed, changeFromFirstRate: getChange('failed') }
+            };
+        });
+
+        const subjectRatesByName = new Map();
+        mockContexts.forEach(context => {
+            participants.forEach(({ result, passStatus }) => {
+                const mockResult = context.resultByStudentId.get(String(result.studentId));
+                if (!mockResult) return;
+                Object.keys(mockResult.subjects || {}).forEach(subjectName => {
+                    const scoreRate = getScoreRate(mockResult, subjectName);
+                    if (!Number.isFinite(scoreRate)) return;
+                    if (!subjectRatesByName.has(subjectName)) {
+                        subjectRatesByName.set(subjectName, { passed: [], failed: [] });
+                    }
+                    subjectRatesByName.get(subjectName)[passStatus.passed ? 'passed' : 'failed'].push(scoreRate);
+                });
+            });
+        });
+        const subjectRates = [...subjectRatesByName.entries()]
+            .map(([subjectName, groups]) => ({
+                subjectName,
+                passed: {
+                    studentExamCount: groups.passed.length,
+                    meanScoreRate: getMean(groups.passed)
+                },
+                failed: {
+                    studentExamCount: groups.failed.length,
+                    meanScoreRate: getMean(groups.failed)
+                }
+            }))
+            .sort((a, b) => compareSubjectNames(a.subjectName, b.subjectName, subjectOrder));
+
+        const majorRates = new Map();
+        const middleRates = new Map();
+        const addAreaOutcome = (rates, key, area, group, outcome) => {
+            if (!rates.has(key)) {
+                rates.set(key, {
+                    key,
+                    ...area,
+                    passed: { correctCount: 0, questionCount: 0 },
+                    failed: { correctCount: 0, questionCount: 0 }
+                });
+            }
+            const summary = rates.get(key)[group];
+            summary.questionCount++;
+            if (outcome) summary.correctCount++;
+        };
+        mockContexts.forEach(context => {
+            participants.forEach(({ result, passStatus }) => {
+                const mockResult = context.resultByStudentId.get(String(result.studentId));
+                if (!mockResult) return;
+                context.questionList.forEach(item => {
+                    if (item.excluded || !item.area) return;
+                    const outcome = context.getOutcome(mockResult, item, isQuestionCorrect);
+                    if (outcome === null) return;
+                    const group = passStatus.passed ? 'passed' : 'failed';
+                    addAreaOutcome(majorRates, JSON.stringify([item.subjectName, item.area.majorName]), {
+                        subjectName: item.subjectName,
+                        majorName: item.area.majorName,
+                        middleName: null
+                    }, group, outcome);
+                    addAreaOutcome(middleRates, item.area.key, {
+                        subjectName: item.subjectName,
+                        majorName: item.area.majorName,
+                        middleName: item.area.middleName
+                    }, group, outcome);
+                });
+            });
+        });
+        const finishAreaRates = rates => [...rates.values()].map(({ passed, failed, ...area }) => {
+            const summarize = group => ({
+                ...group,
+                correctRate: group.questionCount > 0
+                    ? Math.round(group.correctCount / group.questionCount * 1000) / 10
+                    : null
+            });
+            return { ...area, passed: summarize(passed), failed: summarize(failed) };
+        }).sort((a, b) =>
+            compareSubjectNames(a.subjectName, b.subjectName, subjectOrder)
+                || a.majorName.localeCompare(b.majorName, 'ja')
+                || String(a.middleName || '').localeCompare(String(b.middleName || ''), 'ja')
+        );
+
+        return {
+            examTrends: examTrendsWithChange,
+            subjectRates,
+            majorRates: finishAreaRates(majorRates),
+            middleRates: finishAreaRates(middleRates)
+        };
+    }
+
     function buildNationalExamAnalysis({
         nationalExam,
         nationalResults,
@@ -546,6 +681,9 @@
             };
         });
 
+        const passFailPerformance = buildPassFailPerformance(
+            mockContexts, participants, isQuestionCorrect, subjectOrder
+        );
         const examComparisons = mockContexts.map(context => {
             const pairs = participants.flatMap(({ result: nationalResult, passStatus }) => {
                 const mockResult = context.resultByStudentId.get(String(nationalResult.studentId));
@@ -668,7 +806,6 @@
                 }
                 compositionByArea.get(area.key).mockQuestionCount = area.questionCount;
             });
-
             return {
                 examName: context.exam.examName,
                 matchedCount: pairs.length,
@@ -718,6 +855,7 @@
             },
             mockExamCount: mockContexts.length,
             examComparisons,
+            passFailPerformance,
             compositionMatrix: buildCompositionMatrix([nationalContext, ...mockContexts], areaOrder),
             studentSummaries,
             weaknessByArea: [...weaknessByArea.values()].map(area => ({
