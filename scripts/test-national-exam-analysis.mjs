@@ -269,7 +269,8 @@ assert.deepEqual(matrixAnalysis.compositionMatrix.subjects.find(subject => subje
 assert.deepEqual(requiredAreas.find(area => area.middleName === '骨折').counts, [
   { count: 2, incomplete: false }, { count: 1, incomplete: false }, { count: 0, incomplete: true }
 ]);
-assert.equal(requiredAreas.find(area => area.middleName === '骨折').mockCoverageRate, 100);
+assert.equal(requiredAreas.find(area => area.middleName === '骨折').mockCoverageRate, 50);
+assert.equal(requiredAreas.find(area => area.middleName === '骨折').mockCoverageLevel, '高');
 assert.deepEqual(requiredAreas.find(area => area.middleName === '脱臼').counts, [
   { count: 0, incomplete: false }, { count: 0, incomplete: false }, { count: 1, incomplete: true }
 ]);
@@ -303,7 +304,34 @@ assert.deepEqual(coverageAnalysis.compositionMatrix.subjects[0].mockCoverage, {
   coveredAreaCount: 1, totalAreaCount: 2, rate: 50
 });
 assert.equal(coverageRows.find(area => area.middleName === '骨折').mockCoverageRate, 100);
+assert.equal(coverageRows.find(area => area.middleName === '骨折').mockCoverageLevel, '高');
 assert.equal(coverageRows.find(area => area.middleName === '脱臼').mockCoverageRate, 0);
+assert.equal(coverageRows.find(area => area.middleName === '脱臼').mockCoverageLevel, '未出題');
+const lowCoverageAnalysis = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: [makeResult('low-coverage', 40, 120, { 必修: [
+    { questionNumber: 'Q1', source: '1', isCorrect: true }
+  ] })],
+  mockExams: [
+    {
+      exam: mockExam,
+      results: [makeResult('low-coverage', 40, 120, { 必修: [
+        { questionNumber: 'Q10', source: '1', isCorrect: true }
+      ] })]
+    },
+    { exam: { ...mockExam, examName: '模試2', questionLayout: [] }, results: [] },
+    { exam: { ...mockExam, examName: '模試3', questionLayout: [] }, results: [] }
+  ],
+  sourceMapping: areaMapping, getSourceMappingValue,
+  resolveAnalysisArea: question => ({
+    majorName: '基礎',
+    middleName: question.source === '1' ? '骨折' : '脱臼',
+    displaySource: `基礎 ＞ ${question.source === '1' ? '骨折' : '脱臼'}`
+  }),
+  isQuestionCorrect
+});
+assert.equal(lowCoverageAnalysis.compositionMatrix.subjects[0].rows[0].mockCoverageRate, 33.3);
+assert.equal(lowCoverageAnalysis.compositionMatrix.subjects[0].rows[0].mockCoverageLevel, '低');
 const nationalOnly = buildNationalExamAnalysis({
   nationalExam, nationalResults: actualResults, mockExams: [], sourceMapping,
   getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect

@@ -317,6 +317,12 @@
         const subjects = new Map();
         [...areas.values()].sort(areaOrder.compare).forEach(area => {
             if (!subjects.has(area.subjectName)) subjects.set(area.subjectName, []);
+            const nationalAreaPresent = compositions[0].areas.some(item => item.key === area.key);
+            const coveredMockCount = compositions.slice(1)
+                .filter(composition => composition.areas.some(item => item.key === area.key)).length;
+            const mockCoverageRate = nationalAreaPresent && contexts.length > 1
+                ? Math.round(coveredMockCount / (contexts.length - 1) * 1000) / 10
+                : null;
             subjects.get(area.subjectName).push({
                 key: area.key,
                 majorName: area.majorName,
@@ -329,16 +335,17 @@
                         incomplete: !!subject?.incompleteCount
                     };
                 }),
-                mockCoverageRate: contexts.length > 1 && compositions[0].areas.some(item => item.key === area.key)
-                    ? compositions.slice(1).some(composition => composition.areas.some(item => item.key === area.key)) ? 100 : 0
-                    : null
+                mockCoverageRate,
+                mockCoverageLevel: mockCoverageRate === null
+                    ? null
+                    : mockCoverageRate >= 50 ? '高' : mockCoverageRate > 0 ? '低' : '未出題'
             });
         });
         return {
             exams: contexts.map(context => context.exam.examName),
             subjects: [...subjects.entries()].map(([subjectName, rows]) => {
                 const nationalAreas = rows.filter(area => area.counts[0]?.count > 0);
-                const coveredAreaCount = nationalAreas.filter(area => area.mockCoverageRate === 100).length;
+                const coveredAreaCount = nationalAreas.filter(area => area.mockCoverageRate > 0).length;
                 return {
                     subjectName,
                     rows,
