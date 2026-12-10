@@ -136,10 +136,8 @@
 <body>
     <div id="root"></div>
 
-    <script type="module" src="./national-exam-analysis.js?v=f233414f7773"></script>
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
-        const { isNationalExam, getPassStatus, compareSubjectNames, sortWeaknessAreas, buildNationalExamAnalysis } = window.NationalExamAnalysis;
         
         // Supabaseクライアント初期化
         const DEFAULT_SUPABASE_URL = 'https://ftyujxyzsxmferladhyr.supabase.co';
@@ -149,6 +147,42 @@
         if (!localStorage.getItem('mogisiken_supabase_url')) localStorage.setItem('mogisiken_supabase_url', SUPABASE_URL);
         if (!localStorage.getItem('mogisiken_supabase_anon_key')) localStorage.setItem('mogisiken_supabase_anon_key', SUPABASE_ANON_KEY);
         const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function isNationalExam(exam) {
+            return String(exam?.examName || '').includes('国家試験');
+        }
+
+        function getPassStatus(result) {
+            const requiredMaxScore = Number(result?.requiredMaxScore) || 0;
+            const generalMaxScore = Number(result?.generalMaxScore) || 0;
+            if (requiredMaxScore !== 50 || generalMaxScore !== 200) return null;
+            const requiredScore = Number(result.requiredScore) || 0;
+            const generalScore = Number(result.generalScore) || 0;
+            return {
+                requiredScore,
+                generalScore,
+                requiredPass: requiredScore >= 40,
+                generalPass: generalScore >= 120,
+                passed: requiredScore >= 40 && generalScore >= 120
+            };
+        }
+
+        function compareSubjectNames(a, b, subjectOrder) {
+            const aIndex = subjectOrder.indexOf(a);
+            const bIndex = subjectOrder.indexOf(b);
+            if (aIndex !== -1 || bIndex !== -1) {
+                if (aIndex === -1) return 1;
+                if (bIndex === -1) return -1;
+                if (aIndex !== bIndex) return aIndex - bIndex;
+            }
+            return a.localeCompare(b, 'ja');
+        }
+
+        function sortWeaknessAreas(areas, key, direction) {
+            if (!key) return [...areas];
+            const sign = direction === 'asc' ? 1 : -1;
+            return [...areas].sort((a, b) => sign * (a[key] - b[key]));
+        }
 
         function isSupabaseTableMissingError(error) {
             if (!error) return false;
@@ -5805,23 +5839,14 @@
         }
 
         function NationalExamAnalysisView({ allExams, currentExam, currentExamIndex, nationalResults, sourceMapping, onBack }) {
-            const mockExams = React.useMemo(() => (allExams || [])
+            const mockExamIds = React.useMemo(() => (allExams || [])
                 .slice(0, currentExamIndex)
                 .filter(exam => !isNationalExam(exam))
-                .map(exam => ({
-                    exam,
-                    results: generateExamResults(exam.students || [], exam.questionLayout, exam.questionOverrides)
-                })), [allExams, currentExamIndex]);
-            const analysis = React.useMemo(() => buildNationalExamAnalysis({
-                nationalExam: currentExam,
-                nationalResults,
-                mockExams,
-                sourceMapping,
-                getSourceMappingValue,
-                resolveAnalysisArea,
-                isQuestionCorrect,
-                subjectOrder: nationalExamSubjectOrder
-            }), [currentExam, nationalResults, mockExams, sourceMapping]);
+                .map(exam => exam.id), [allExams, currentExamIndex]);
+            const [analysis, setAnalysis] = useState(null);
+            const [analysisLoading, setAnalysisLoading] = useState(true);
+            const [analysisError, setAnalysisError] = useState('');
+            const [analysisRetry, setAnalysisRetry] = useState(0);
             const [selectedStudentId, setSelectedStudentId] = useState(nationalResults[0]?.studentId || '');
             const [weaknessSubject, setWeaknessSubject] = useState('all');
             const [weaknessSort, setWeaknessSort] = useState({ key: null, direction: 'desc' });
@@ -5834,10 +5859,62 @@
             const [middleRateSortDirection, setMiddleRateSortDirection] = useState('desc');
 
             useEffect(() => {
-                if (!nationalResults.some(result => result.studentId === selectedStudentId)) {
-                    setSelectedStudentId(nationalResults[0]?.studentId || '');
+                let cancelled = false;
+                setAnalysisLoading(true);
+                setAnalysisError('');
+                setAnalysis(null);
+                const requestBody = {
+                    nationalExamId: currentExam.id,
+                    mockExamIds,
+                    sourceMapping
+                };
+                const loadAnalysis = async () => {
+                    try {
+                        const { data, error } = await supabase.functions.invoke('national-exam-analysis', {
+                            body: requestBody
+                        });
+                        if (error) throw error;
+                        if (!data || !Array.isArray(data.examComparisons) || !data.passFailPerformance) {
+                            throw new Error('国試分析の応答形式が不正です。');
+                        }
+                        if (!cancelled) setAnalysis(data);
+                    } catch (error) {
+                        if (!cancelled) {
+                            setAnalysisError(error instanceof Error ? error.message : String(error));
+                        }
+                    } finally {
+                        if (!cancelled) setAnalysisLoading(false);
+                    }
+                };
+                loadAnalysis();
+                return () => { cancelled = true; };
+            }, [currentExam, mockExamIds, sourceMapping, analysisRetry]);
+
+            useEffect(() => {
+                if (analysis && !analysis.studentSummaries.some(student => student.studentId === selectedStudentId)) {
+                    setSelectedStudentId(analysis.studentSummaries[0]?.studentId || '');
                 }
-            }, [nationalResults, selectedStudentId]);
+            }, [analysis, selectedStudentId]);
+
+            if (analysisLoading) {
+                return (
+                    <div style={{ padding: '20px' }}>
+                        <button onClick={onBack} style={{ marginBottom: '15px' }}>← 戻る</button>
+                        <p role="status">国試分析を読み込んでいます…</p>
+                    </div>
+                );
+            }
+            if (analysisError || !analysis) {
+                return (
+                    <div style={{ padding: '20px' }}>
+                        <button onClick={onBack} style={{ marginBottom: '15px' }}>← 戻る</button>
+                        <div role="alert" style={{ color: '#b71c1c', marginBottom: '12px' }}>
+                            国試分析を読み込めませんでした: {analysisError || '分析結果がありません。'}
+                        </div>
+                        <button onClick={() => setAnalysisRetry(value => value + 1)}>再試行</button>
+                    </div>
+                );
+            }
 
             const selectedStudent = analysis.studentSummaries.find(student => student.studentId === selectedStudentId);
             const studentMisses = analysis.reverseLookup.filter(item => item.studentId === selectedStudentId);

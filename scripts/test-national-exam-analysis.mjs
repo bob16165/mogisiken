@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import '../app/national-exam-analysis.js';
+import {
+  buildNationalExamAnalysis,
+  compareSubjectNames,
+  sortWeaknessAreas,
+  getPassStatus,
+  isNationalExam
+} from '../supabase/functions/_shared/national-exam-analysis.js';
+import { buildAnalysisResults } from '../supabase/functions/_shared/national-exam-analysis-data.js';
 
-const analysisScript = readFileSync(new URL('../app/national-exam-analysis.js', import.meta.url));
-const analysisScriptVersion = createHash('sha256').update(analysisScript).digest('hex').slice(0, 12);
 const appHtml = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
-assert.ok(
-  appHtml.includes(`src="./national-exam-analysis.js?v=${analysisScriptVersion}"`),
-  'Update the national-exam-analysis.js URL version to the first 12 characters of its SHA-256 hash.'
-);
+assert.ok(!appHtml.includes('national-exam-analysis.js'), 'The browser must not load the analysis implementation.');
+assert.ok(!appHtml.includes('buildNationalExamAnalysis'), 'The browser must not run the analysis implementation.');
+assert.ok(appHtml.includes("supabase.functions.invoke('national-exam-analysis'"));
+assert.ok(appHtml.includes('nationalExamId: currentExam.id'));
+assert.ok(appHtml.includes('mockExamIds'));
 
 const answerParserStart = appHtml.indexOf('// 模範解答データ読み込み（横形式）');
 const answerParserEnd = appHtml.indexOf('// 出題基準データ読み込み（横形式）', answerParserStart);
@@ -60,7 +65,6 @@ assert.throws(() => makeQuestionDetails(lastAnswer, {}, {}, {}), /B122.*模範�
 assert.doesNotThrow(() => makeQuestionDetails(lastAnswer, {}, {}, null));
 assert.doesNotThrow(() => makeQuestionDetails({ 柔整理論: [{ answers: [''], startQ: 122, prefix: 'B' }] }, {}, {}, {}));
 
-const { buildNationalExamAnalysis, compareSubjectNames, sortWeaknessAreas, getPassStatus, isNationalExam } = globalThis.NationalExamAnalysis;
 const sourceMapping = {
   必修: {
     MIDDLE_MAJOR_SET_1: '基礎',
@@ -94,6 +98,58 @@ assert.equal(isNationalExam({ examName: '第XX回模擬試験' }), false);
 assert.equal(getPassStatus(makeResult('pass', 40, 120))?.passed, true);
 assert.equal(getPassStatus(makeResult('fail', 39, 200))?.passed, false);
 assert.equal(getPassStatus({ ...makeResult('invalid', 40, 120), generalMaxScore: 199 }), null);
+
+const preparedExam = buildAnalysisResults({
+  id: 'exam-id',
+  school_id: 'school-1',
+  exam_name: '模擬試験',
+  question_layout: [
+    { section: '前半', start: 1, end: 2, subject: '必修' },
+    { section: '後半', start: 1, end: 2, subject: '解剖学' }
+  ],
+  question_overrides: {
+    必修: { Q2: { mode: 'excluded' } },
+    解剖学: { B2: { mode: 'full_credit' } }
+  },
+  student_exam_results: [
+    {
+      school_id: 'school-1',
+      student_id: 'S1',
+      student_name: '生徒1',
+      required_score: 1,
+      anatomy_score: 1,
+      question_details: {
+        必修: [
+          { questionNumber: 'Q1', source: '1-1', userAnswer: 1, correctAnswer: 1 },
+          { questionNumber: 'Q2', source: '1-2', userAnswer: 1, correctAnswer: 2 }
+        ],
+        解剖学: [
+          { questionNumber: 'B1', source: '2-1', userAnswer: 2, correctAnswer: 1 },
+          { questionNumber: 'B2', source: '2-2', userAnswer: 2, correctAnswer: 1 }
+        ]
+      }
+    },
+    {
+      school_id: 'other-school',
+      student_id: 'S2',
+      student_name: '別校生徒',
+      required_score: 50,
+      anatomy_score: 30,
+      question_details: {}
+    }
+  ]
+});
+assert.equal(preparedExam.results.length, 1);
+assert.equal(preparedExam.results[0].totalScore, 2);
+assert.equal(preparedExam.results[0].totalMaxScore, 3);
+assert.equal(preparedExam.results[0].required.scoreRate, 100);
+assert.equal(preparedExam.results[0].subjects.解剖学.scoreRate, 50);
+assert.equal(preparedExam.results[0].questionDetails.必修[1].isCorrect, null);
+assert.equal(preparedExam.results[0].questionDetails.解剖学[1].isCorrect, true);
+assert.deepEqual(
+  Object.keys(preparedExam.results[0].questionDetails.必修[0]).sort(),
+  ['isCorrect', 'questionNumber', 'source']
+);
 
 const nationalExam = {
   examName: '第XX回国家試験',

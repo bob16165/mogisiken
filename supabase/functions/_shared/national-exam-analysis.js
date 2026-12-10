@@ -1,4 +1,4 @@
-(function (global) {
+const NationalExamAnalysis = (() => {
     const REQUIRED_MAX_SCORE = 50;
     const GENERAL_MAX_SCORE = 200;
 
@@ -866,11 +866,19 @@
         };
     }
 
-    global.NationalExamAnalysis = Object.freeze({
+    return Object.freeze({
         isNationalExam,
         getPassStatus,
         compareSubjectNames,
         sortWeaknessAreas,
         buildNationalExamAnalysis
     });
-})(globalThis);
+})();
+
+export const {
+    isNationalExam,
+    getPassStatus,
+    compareSubjectNames,
+    sortWeaknessAreas,
+    buildNationalExamAnalysis
+} = NationalExamAnalysis;
