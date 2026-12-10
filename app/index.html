@@ -5827,6 +5827,11 @@
             const [weaknessSort, setWeaknessSort] = useState({ key: null, direction: 'desc' });
             const [missSubject, setMissSubject] = useState('all');
             const [selectedPredictionExam, setSelectedPredictionExam] = useState(0);
+            const [performanceMetric, setPerformanceMetric] = useState('meanTotalScore');
+            const [majorRateSubject, setMajorRateSubject] = useState('all');
+            const [majorRateSortDirection, setMajorRateSortDirection] = useState('desc');
+            const [middleRateSubject, setMiddleRateSubject] = useState('all');
+            const [middleRateSortDirection, setMiddleRateSortDirection] = useState('desc');
 
             useEffect(() => {
                 if (!nationalResults.some(result => result.studentId === selectedStudentId)) {
@@ -5856,13 +5861,75 @@
             );
             const hiddenExamComparisons = analysis.examComparisons.filter(item => item.studentHiddenExam);
             const predictionExam = analysis.examComparisons[selectedPredictionExam] || analysis.examComparisons[0];
+            const performance = analysis.passFailPerformance;
+            const performanceMetrics = [
+                { key: 'meanTotalScore', label: '平均総合点', unit: '点', max: null },
+                { key: 'meanTotalScoreRate', label: '総合得点率', unit: '%', max: 100 },
+                { key: 'meanRequiredScoreRate', label: '必修得点率', unit: '%', max: 100 },
+                { key: 'meanGeneralScoreRate', label: '一般得点率', unit: '%', max: 100 }
+            ];
+            const selectedPerformanceMetric = performanceMetrics.find(metric => metric.key === performanceMetric) || performanceMetrics[0];
+            const trendValues = performance.examTrends.flatMap(trend => [
+                trend.passed[selectedPerformanceMetric.key],
+                trend.failed[selectedPerformanceMetric.key]
+            ]).filter(Number.isFinite);
+            const trendChartWidth = Math.max(920, performance.examTrends.length * 120);
+            const trendChart = { width: trendChartWidth, left: 64, right: trendChartWidth - 50, top: 24, bottom: 238, height: 350 };
+            const trendMax = selectedPerformanceMetric.max
+                ?? Math.max(50, Math.ceil(Math.max(0, ...trendValues) / 50) * 50);
+            const trendX = index => performance.examTrends.length > 1
+                ? trendChart.left + index / (performance.examTrends.length - 1) * (trendChart.right - trendChart.left)
+                : (trendChart.left + trendChart.right) / 2;
+            const trendY = value => trendChart.bottom - value / trendMax * (trendChart.bottom - trendChart.top);
+            const trendTicks = Array.from({ length: 5 }, (_, index) => trendMax * index / 4);
+            const trendPath = group => {
+                let segmentOpen = false;
+                return performance.examTrends.map((trend, index) => {
+                    const value = trend[group][selectedPerformanceMetric.key];
+                    if (!Number.isFinite(value)) {
+                        segmentOpen = false;
+                        return '';
+                    }
+                    const command = segmentOpen ? 'L' : 'M';
+                    segmentOpen = true;
+                    return `${command}${trendX(index)},${trendY(value)}`;
+                }).join(' ');
+            };
+            const sortAreaRates = (areas, selectedSubject, direction) => [...areas]
+                .filter(area => selectedSubject === 'all' || area.subjectName === selectedSubject)
+                .sort((a, b) => {
+                    const difference = area => area.passed.correctRate === null || area.failed.correctRate === null
+                        ? null
+                        : area.passed.correctRate - area.failed.correctRate;
+                    const aDifference = difference(a);
+                    const bDifference = difference(b);
+                    if (aDifference === null) return bDifference === null ? a.majorName.localeCompare(b.majorName, 'ja') : 1;
+                    if (bDifference === null) return -1;
+                    const sortDifference = direction === 'asc'
+                        ? aDifference - bDifference
+                        : bDifference - aDifference;
+                    return sortDifference
+                        || a.majorName.localeCompare(b.majorName, 'ja')
+                        || String(a.middleName || '').localeCompare(String(b.middleName || ''), 'ja');
+                });
+            const sortedMajorRates = sortAreaRates(performance.majorRates, majorRateSubject, majorRateSortDirection);
+            const sortedMiddleRates = sortAreaRates(performance.middleRates, middleRateSubject, middleRateSortDirection);
+            const subjectChart = {
+                width: 980,
+                left: 150,
+                right: 810,
+                differenceX: 835,
+                top: 30,
+                rowHeight: 38
+            };
+            const subjectChartHeight = subjectChart.top + performance.subjectRates.length * subjectChart.rowHeight + 36;
+            const subjectRateX = rate => subjectChart.left + Math.max(0, Math.min(100, rate)) / 100 * (subjectChart.right - subjectChart.left);
             const individualSubjectNames = [...new Set([
                 ...Object.keys(selectedStudent?.nationalResult.subjects || {}),
                 ...(selectedStudent?.mockResults || []).flatMap(item => Object.keys(item.result?.subjects || {}))
             ])].sort((a, b) => a.localeCompare(b, 'ja'));
             const percent = value => value === null || value === undefined ? '—' : `${value}%`;
             const correlation = value => value === null || value === undefined ? '—' : value.toFixed(3);
-            const scorePoints = value => value === null ? '—' : `${value}点`;
             const rateChange = value => value === null ? '—' : `${value > 0 ? '+' : ''}${value}ポイント`;
             const rateDifference = (passedRate, failedRate) => passedRate === null || failedRate === null
                 ? '—'
@@ -6003,95 +6070,185 @@
                             {analysis.passFailPerformance.examTrends.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>比較できる模擬試験がありません。</p>
                             ) : (
-                                <div style={{ overflowX: 'auto' }}>
-                                    <table style={{ width: '100%', minWidth: '1050px', borderCollapse: 'collapse', fontSize: '12px' }}>
-                                        <thead><tr style={{ background: '#eaf2f8' }}>
-                                            {['模試', '国試合否', '人数', '平均総合点', '総合得点率', '必修得点率', '一般得点率', '総合得点率の初回比'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #d5e0e7' }}>{label}</th>)}
-                                        </tr></thead>
-                                        <tbody>{analysis.passFailPerformance.examTrends.flatMap(trend => [
-                                            { key: 'passed', label: '合格者', background: '#f1f8e9' },
-                                            { key: 'failed', label: '不合格者', background: '#fff3e0' }
-                                        ].map(group => {
-                                            const stats = trend[group.key];
-                                            return (
-                                                <tr key={`${trend.examName}-${group.key}`} style={{ background: group.background }}>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{trend.examName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{group.label}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{stats.studentCount}名</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{scorePoints(stats.meanTotalScore)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{percent(stats.meanTotalScoreRate)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{percent(stats.meanRequiredScoreRate)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{percent(stats.meanGeneralScoreRate)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf1f3' }}>{rateChange(stats.changeFromFirstRate)}</td>
-                                                </tr>
-                                            );
-                                        }))}</tbody>
-                                    </table>
-                                </div>
+                                <>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontSize: '13px', fontWeight: '600' }}>
+                                        グラフ項目
+                                        <select value={performanceMetric} onChange={event => setPerformanceMetric(event.target.value)} style={{ padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                            {performanceMetrics.map(metric => <option key={metric.key} value={metric.key}>{metric.label}</option>)}
+                                        </select>
+                                    </label>
+                                    {trendValues.length === 0 ? <p style={{ color: '#607d8b' }}>グラフに表示できる点数データがありません。</p> : (
+                                        <>
+                                            <div style={{ display: 'flex', gap: '16px', marginBottom: '4px', fontSize: '12px' }}>
+                                                <span style={{ color: '#2e7d32' }}>● 国試合格者</span>
+                                                <span style={{ color: '#c62828' }}>● 国試不合格者</span>
+                                            </div>
+                                            <div style={{ overflowX: 'auto' }}>
+                                                <svg viewBox={`0 0 ${trendChart.width} ${trendChart.height}`} role="img" aria-label={`${selectedPerformanceMetric.label}の合格者・不合格者別推移`} style={{ width: '100%', minWidth: `${trendChart.width}px`, height: 'auto', display: 'block' }}>
+                                                    <title>{selectedPerformanceMetric.label}の模試ごとの合格者・不合格者平均推移</title>
+                                                    {trendTicks.map(tick => (
+                                                        <g key={tick}>
+                                                            <line x1={trendChart.left} x2={trendChart.right} y1={trendY(tick)} y2={trendY(tick)} stroke="#e0e6ea" />
+                                                            <text x={trendChart.left - 8} y={trendY(tick) + 4} textAnchor="end" fontSize="11" fill="#546e7a">
+                                                                {Math.round(tick * 10) / 10}{selectedPerformanceMetric.unit}
+                                                            </text>
+                                                        </g>
+                                                    ))}
+                                                    <line x1={trendChart.left} x2={trendChart.left} y1={trendChart.top} y2={trendChart.bottom} stroke="#546e7a" />
+                                                    <line x1={trendChart.left} x2={trendChart.right} y1={trendChart.bottom} y2={trendChart.bottom} stroke="#546e7a" />
+                                                    <path d={trendPath('passed')} fill="none" stroke="#2e7d32" strokeWidth="3" />
+                                                    <path d={trendPath('failed')} fill="none" stroke="#c62828" strokeWidth="3" />
+                                                    {['passed', 'failed'].flatMap(group => performance.examTrends.map((trend, index) => {
+                                                        const value = trend[group][selectedPerformanceMetric.key];
+                                                        if (!Number.isFinite(value)) return null;
+                                                        const color = group === 'passed' ? '#2e7d32' : '#c62828';
+                                                        return (
+                                                            <circle key={`${group}-${index}`} cx={trendX(index)} cy={trendY(value)} r="4.5" fill={color}>
+                                                                <title>{trend.examName}・{group === 'passed' ? '合格者' : '不合格者'}: {value}{selectedPerformanceMetric.unit}（{trend[group].studentCount}名）</title>
+                                                            </circle>
+                                                        );
+                                                    }))}
+                                                    {performance.examTrends.map((trend, index) => (
+                                                        <text key={index} x={trendX(index)} y={trendChart.bottom + 18} textAnchor="end" fontSize="10" fill="#455a64" transform={`rotate(-30 ${trendX(index)} ${trendChart.bottom + 18})`}>
+                                                            {trend.examName}
+                                                        </text>
+                                                    ))}
+                                                </svg>
+                                            </div>
+                                            <p style={{ margin: '0 0 10px', color: '#78909c', fontSize: '11px' }}>
+                                                初回比: {performance.examTrends.map(trend => `${trend.examName} 合格者 ${rateChange(trend.passed.changeFromFirstRate)}／不合格者 ${rateChange(trend.failed.changeFromFirstRate)}`).join('　')}
+                                            </p>
+                                        </>
+                                    )}
+                                </>
                             )}
                             <details style={{ marginTop: '10px' }}>
                                 <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>科目別正答率</summary>
                                 {analysis.passFailPerformance.subjectRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>比較可能な科目別得点データがありません。</p> : (
-                                    <div style={{ overflowX: 'auto', marginTop: '8px' }}>
-                                        <table style={{ width: '100%', minWidth: '680px', borderCollapse: 'collapse', fontSize: '12px' }}>
-                                            <thead><tr style={{ background: '#e8f5e9' }}>
-                                                {['科目', '合格者平均正答率', '不合格者平均正答率', '差（合格者−不合格者）', '合格者受験数', '不合格者受験数'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #dce8df' }}>{label}</th>)}
-                                            </tr></thead>
-                                            <tbody>{analysis.passFailPerformance.subjectRates.map(subject => (
-                                                <tr key={subject.subjectName}>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{subject.subjectName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{percent(subject.passed.meanScoreRate)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{percent(subject.failed.meanScoreRate)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{rateDifference(subject.passed.meanScoreRate, subject.failed.meanScoreRate)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{subject.passed.studentExamCount}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{subject.failed.studentExamCount}</td>
-                                                </tr>
-                                            ))}</tbody>
-                                        </table>
+                                    <div style={{ marginTop: '8px' }}>
+                                        <div style={{ display: 'flex', gap: '16px', marginBottom: '4px', fontSize: '12px' }}>
+                                            <span style={{ color: '#2e7d32' }}>■ 合格者</span>
+                                            <span style={{ color: '#c62828' }}>■ 不合格者</span>
+                                            <span style={{ color: '#546e7a' }}>差（合格者−不合格者）を右端に表示</span>
+                                        </div>
+                                        <div style={{ overflowX: 'auto' }}>
+                                            <svg viewBox={`0 0 ${subjectChart.width} ${subjectChartHeight}`} role="img" aria-label="科目別正答率の合格者・不合格者比較グラフ" style={{ width: '100%', minWidth: '760px', height: 'auto', display: 'block' }}>
+                                                <title>科目別平均正答率の合格者・不合格者比較</title>
+                                                {[0, 25, 50, 75, 100].map(tick => {
+                                                    const x = subjectRateX(tick);
+                                                    const bottom = subjectChart.top + performance.subjectRates.length * subjectChart.rowHeight;
+                                                    return (
+                                                        <g key={tick}>
+                                                            <line x1={x} x2={x} y1={subjectChart.top - 10} y2={bottom} stroke="#e0e6ea" />
+                                                            <text x={x} y={bottom + 18} textAnchor="middle" fontSize="11" fill="#546e7a">{tick}%</text>
+                                                        </g>
+                                                    );
+                                                })}
+                                                {performance.subjectRates.map((subject, index) => {
+                                                    const y = subjectChart.top + index * subjectChart.rowHeight + 8;
+                                                    const passedRate = subject.passed.meanScoreRate;
+                                                    const failedRate = subject.failed.meanScoreRate;
+                                                    const passedWidth = passedRate === null ? 0 : subjectRateX(passedRate) - subjectChart.left;
+                                                    const failedWidth = failedRate === null ? 0 : subjectRateX(failedRate) - subjectChart.left;
+                                                    const labelX = rate => rate > 92 ? subjectChart.right - 5 : subjectRateX(rate) + 5;
+                                                    const labelAnchor = rate => rate > 92 ? 'end' : 'start';
+                                                    return (
+                                                        <g key={subject.subjectName}>
+                                                            <text x={subjectChart.left - 10} y={y + 8} textAnchor="end" fontSize="12" fill="#263238">{subject.subjectName}</text>
+                                                            {passedRate !== null && <>
+                                                                <rect x={subjectChart.left} y={y - 5} width={passedWidth} height="10" rx="3" fill="#66bb6a" />
+                                                                <text x={labelX(passedRate)} y={y + 3} textAnchor={labelAnchor(passedRate)} fontSize="10" fill="#1b5e20">{percent(passedRate)}</text>
+                                                            </>}
+                                                            {failedRate !== null && <>
+                                                                <rect x={subjectChart.left} y={y + 7} width={failedWidth} height="10" rx="3" fill="#ef9a9a" />
+                                                                <text x={labelX(failedRate)} y={y + 15} textAnchor={labelAnchor(failedRate)} fontSize="10" fill="#b71c1c">{percent(failedRate)}</text>
+                                                            </>}
+                                                            <text x={subjectChart.differenceX} y={y + 8} fontSize="11" fill="#455a64">{rateDifference(passedRate, failedRate)}</text>
+                                                        </g>
+                                                    );
+                                                })}
+                                            </svg>
+                                        </div>
                                     </div>
                                 )}
                             </details>
                             <details style={{ marginTop: '10px' }}>
                                 <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>大項目別正答率</summary>
                                 {analysis.passFailPerformance.majorRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>比較可能な大項目別解答データがありません。</p> : (
-                                    <div style={{ overflowX: 'auto', marginTop: '8px' }}>
-                                        <table style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', fontSize: '12px' }}>
-                                            <thead><tr style={{ background: '#fff3e0' }}>
-                                                {['科目', '大項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #f0dfc8' }}>{label}</th>)}
-                                            </tr></thead>
-                                            <tbody>{analysis.passFailPerformance.majorRates.map(area => (
-                                                <tr key={area.key}>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{area.subjectName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{area.majorName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{areaAccuracy(area.passed)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{areaAccuracy(area.failed)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
-                                                </tr>
-                                            ))}</tbody>
-                                        </table>
-                                    </div>
+                                    <>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 16px', margin: '10px 0', alignItems: 'center', fontSize: '13px' }}>
+                                            <label>科目
+                                                <select value={majorRateSubject} onChange={event => setMajorRateSubject(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                    <option value="all">全科目</option>
+                                                    {[...new Set(performance.majorRates.map(area => area.subjectName))].map(subjectName => <option key={subjectName} value={subjectName}>{subjectName}</option>)}
+                                                </select>
+                                            </label>
+                                            <label>差の並び順
+                                                <select value={majorRateSortDirection} onChange={event => setMajorRateSortDirection(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                    <option value="desc">降順（合格者−不合格者の差）</option>
+                                                    <option value="asc">昇順（合格者−不合格者の差）</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                        {sortedMajorRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>選択した科目に比較できる大項目がありません。</p> : (
+                                            <div style={{ overflowX: 'auto', marginTop: '8px' }}>
+                                                <table style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                                                    <thead><tr style={{ background: '#fff3e0' }}>
+                                                        {['科目', '大項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #f0dfc8' }}>{label}</th>)}
+                                                    </tr></thead>
+                                                    <tbody>{sortedMajorRates.map(area => (
+                                                        <tr key={area.key}>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{area.subjectName}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{area.majorName}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{areaAccuracy(area.passed)}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{areaAccuracy(area.failed)}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
+                                                        </tr>
+                                                    ))}</tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </details>
                             <details style={{ marginTop: '10px' }}>
                                 <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>中項目別正答率</summary>
                                 {analysis.passFailPerformance.middleRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>比較可能な中項目別解答データがありません。</p> : (
-                                    <div style={{ overflowX: 'auto', marginTop: '8px' }}>
-                                        <table style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '12px' }}>
-                                            <thead><tr style={{ background: '#f3e5f5' }}>
-                                                {['科目', '大項目', '中項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
-                                            </tr></thead>
-                                            <tbody>{analysis.passFailPerformance.middleRates.map(area => (
-                                                <tr key={area.key}>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.majorName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.middleName}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.passed)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.failed)}</td>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
-                                                </tr>
-                                            ))}</tbody>
-                                        </table>
-                                    </div>
+                                    <>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 16px', margin: '10px 0', alignItems: 'center', fontSize: '13px' }}>
+                                            <label>科目
+                                                <select value={middleRateSubject} onChange={event => setMiddleRateSubject(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                    <option value="all">全科目</option>
+                                                    {[...new Set(performance.middleRates.map(area => area.subjectName))].map(subjectName => <option key={subjectName} value={subjectName}>{subjectName}</option>)}
+                                                </select>
+                                            </label>
+                                            <label>差の並び順
+                                                <select value={middleRateSortDirection} onChange={event => setMiddleRateSortDirection(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                    <option value="desc">降順（合格者−不合格者の差）</option>
+                                                    <option value="asc">昇順（合格者−不合格者の差）</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                        {sortedMiddleRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>選択した科目に比較できる中項目がありません。</p> : (
+                                            <div style={{ overflowX: 'auto', marginTop: '8px' }}>
+                                                <table style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                                                    <thead><tr style={{ background: '#f3e5f5' }}>
+                                                        {['科目', '大項目', '中項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
+                                                    </tr></thead>
+                                                    <tbody>{sortedMiddleRates.map(area => (
+                                                        <tr key={area.key}>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.majorName}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.middleName}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.passed)}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.failed)}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
+                                                        </tr>
+                                                    ))}</tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </details>
                         </details>
