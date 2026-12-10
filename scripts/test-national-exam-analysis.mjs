@@ -15,6 +15,34 @@ assert.ok(!appHtml.includes('buildNationalExamAnalysis'), 'The browser must not 
 assert.ok(appHtml.includes("supabase.functions.invoke('national-exam-analysis'"));
 assert.ok(appHtml.includes('nationalExamId: currentExam.id'));
 assert.ok(appHtml.includes('mockExamIds'));
+const announcementHelperStart = appHtml.indexOf('        function getOfficialNationalExamAnnouncement(');
+const announcementHelperEnd = appHtml.indexOf('        function getParentSubjectEntries(', announcementHelperStart);
+assert.ok(announcementHelperStart >= 0 && announcementHelperEnd > announcementHelperStart);
+const getOfficialNationalExamAnnouncement = new Function(
+  'isNationalExam',
+  `${appHtml.slice(announcementHelperStart, announcementHelperEnd)}\nreturn getOfficialNationalExamAnnouncement;`
+)(isNationalExam);
+const nationalExamSchedule = JSON.parse(readFileSync(new URL('../app/national-exam-date.json', import.meta.url), 'utf8'));
+assert.deepEqual(
+  getOfficialNationalExamAnnouncement({ examName: `第${nationalExamSchedule.examNumber}回柔道整復師国家試験` }, nationalExamSchedule),
+  { examNumber: nationalExamSchedule.examNumber, announcementText: nationalExamSchedule.resultAnnouncementText }
+);
+assert.equal(
+  getOfficialNationalExamAnnouncement({ examName: '第34回柔道整復師国家試験' }, nationalExamSchedule),
+  null
+);
+assert.equal(
+  getOfficialNationalExamAnnouncement({ examName: '第35回模擬試験' }, nationalExamSchedule),
+  null
+);
+const parentViewStart = appHtml.indexOf('        function ParentView(');
+const parentViewEnd = appHtml.indexOf('// 鍼灸・あん摩の学科', parentViewStart);
+const parentViewSource = appHtml.slice(parentViewStart, parentViewEnd);
+assert.ok(parentViewSource.includes('{isNationalExamSelected && ('));
+assert.ok(parentViewSource.includes('{!isNationalExamSelected && ('));
+assert.ok(parentViewSource.includes('国家試験の合否（自己採点）'));
+assert.ok(parentViewSource.includes('正式な合否を示すものではありません'));
+assert.ok(parentViewSource.includes('厚生労働省の国家試験合格発表を確認する'));
 
 const answerParserStart = appHtml.indexOf('// 模範解答データ読み込み（横形式）');
 const answerParserEnd = appHtml.indexOf('// 出題基準データ読み込み（横形式）', answerParserStart);

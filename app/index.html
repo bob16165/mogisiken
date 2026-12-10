@@ -7981,6 +7981,23 @@
             };
         }
 
+        function getOfficialNationalExamAnnouncement(exam, nationalExamSchedule) {
+            if (!isNationalExam(exam)) return null;
+            const examNumberMatch = String(exam?.examName || '').match(/第\s*([０-９\d]+)\s*回/);
+            if (!examNumberMatch) return null;
+            const examNumber = Number(examNumberMatch[1].replace(/[０-９]/g, digit =>
+                String(digit.charCodeAt(0) - 0xff10)
+            ));
+            if (
+                examNumber !== Number(nationalExamSchedule?.examNumber)
+                || typeof nationalExamSchedule?.resultAnnouncementText !== 'string'
+            ) return null;
+            return {
+                examNumber,
+                announcementText: nationalExamSchedule.resultAnnouncementText
+            };
+        }
+
         function getParentSubjectEntries(result) {
             const entries = [];
             if (result.requiredMaxScore > 0 && result.required) entries.push({ name: '必修', stats: result.required });
@@ -8150,6 +8167,11 @@
             const previousResult = safeIndex > 0 ? resultOf(childExams[safeIndex - 1]) : null;
             const guidance = buildParentGuidance(result, previousResult, academicInfo, nationalExamSchedule);
             const { th } = guidance;
+            const isNationalExamSelected = isNationalExam(currentExam);
+            const nationalExamPassStatus = isNationalExamSelected ? getPassStatus(result) : null;
+            const officialNationalExamAnnouncement = isNationalExamSelected
+                ? getOfficialNationalExamAnnouncement(currentExam, nationalExamSchedule)
+                : null;
             const cardStyle = { background: 'white', padding: '18px', borderRadius: '8px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', marginBottom: '20px' };
             const judgeBadge = (ok) => (
                 <span style={{ display: 'inline-block', padding: '2px 10px', borderRadius: '999px', fontSize: '13px', fontWeight: '700', color: 'white', background: ok ? '#2e7d32' : '#e65100' }}>
@@ -8167,6 +8189,29 @@
                             <p style={{ margin: '5px 0' }}><strong>受験番号:</strong> {result.studentId}</p>
                             <p style={{ margin: '5px 0' }}><strong>氏名:</strong> {result.studentName}</p>
                         </div>
+
+                        {isNationalExamSelected && (
+                            <div className="parent-card" style={{ ...cardStyle, borderLeft: '5px solid #1976d2' }}>
+                                <h3 style={{ margin: '0 0 10px 0' }}>国家試験の合否（自己採点）</h3>
+                                {nationalExamPassStatus ? (
+                                    <>
+                                        <p style={{ margin: '0 0 12px 0', fontSize: '18px', fontWeight: '700', color: nationalExamPassStatus.passed ? '#2e7d32' : '#c62828' }}>
+                                            自己採点による判定：{nationalExamPassStatus.passed ? '合格基準を満たしています' : '合格基準に達していません'}
+                                        </p>
+                                        <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#555' }}>
+                                            必修 {result.requiredScore}/{result.requiredMaxScore}点、一般 {result.generalScore}/{result.generalMaxScore}点
+                                        </p>
+                                    </>
+                                ) : (
+                                    <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#555' }}>
+                                        満点が国家試験の基準と一致しないため、今回の結果から合否を判定できません。
+                                    </p>
+                                )}
+                                <p style={{ margin: 0, fontSize: '13px', color: '#555', lineHeight: 1.7 }}>
+                                    この表示は登録された解答・正答に基づく自己採点の参考結果であり、正式な合否ではありません。
+                                </p>
+                            </div>
+                        )}
 
                         <div style={{ background: '#e3f2fd', padding: '15px', borderRadius: '8px', marginBottom: '20px' }}>
                             <h3 style={{ margin: '0 0 10px 0' }}>総合成績</h3>
@@ -8212,7 +8257,8 @@
                             </table>
                         </div>
 
-                        <div className="parent-card" style={cardStyle}>
+                        {!isNationalExamSelected && (
+                            <div className="parent-card" style={cardStyle}>
                             <h3 style={{ margin: '0 0 10px 0' }}>国家試験の合格基準と今回の結果</h3>
                             <p style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#555', lineHeight: 1.7 }}>
                                 国家試験は、<strong>必修問題が50点満点中40点以上</strong>、かつ<strong>一般問題が200点満点中120点以上</strong>の両方を満たす必要があります。
@@ -8240,9 +8286,11 @@
                             {(th.requiredMax !== NATIONAL_EXAM_RULES.requiredMax || th.generalMax !== NATIONAL_EXAM_RULES.generalMax) && (
                                 <p style={{ margin: '10px 0 0 0', fontSize: '12px', color: '#888' }}>※ この試験は満点が国家試験と異なるため、基準点は割合（必修80%・一般60%）で換算しています。</p>
                             )}
-                        </div>
+                            </div>
+                        )}
 
-                        <div className="parent-card" style={cardStyle}>
+                        {!isNationalExamSelected && (
+                            <div className="parent-card" style={cardStyle}>
                             <h3 style={{ margin: '0 0 10px 0' }}>前回との比較</h3>
                             {!guidance.hasPrevious && <p style={{ margin: '0 0 10px 0', fontSize: '13px', color: '#666' }}>前回の公開済み試験がないため、今回の結果のみで評価しています。</p>}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }} className="parent-grid">
@@ -8270,19 +8318,50 @@
                                 </div>
                             </div>
                             <p style={{ margin: '10px 0 0 0', fontSize: '12px', color: '#888' }}>※ 試験ごとの難易度の差を除くため、偏差値の変化で判定しています（偏差値が2以上上昇＝改善、2以上低下または45未満＝努力が必要）。</p>
-                        </div>
+                            </div>
+                        )}
 
                         <div className="parent-card" style={{ ...cardStyle, borderLeft: '5px solid #2e7d32' }}>
-                            <h3 style={{ margin: '0 0 10px 0' }}>保護者の皆様へ ― 今後の学習目標</h3>
-                            {guidance.paragraphs.map((text, index) => (
-                                <p key={index} style={{ margin: '0 0 12px 0', lineHeight: 1.8, fontSize: '15px', color: '#333' }}>{text}</p>
-                            ))}
-                            {guidance.isNationalExamYear && (
-                                <p style={{ margin: 0, fontSize: '14px' }}>
-                                    <a href="https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/judouseihukushi/" target="_blank" rel="noreferrer" style={{ color: '#1565c0' }}>
-                                        厚生労働省の柔道整復師国家試験に関する公式情報
-                                    </a>
-                                </p>
+                            <h3 style={{ margin: '0 0 10px 0' }}>
+                                {isNationalExamSelected ? '保護者の皆様へ ― 合格発表について' : '保護者の皆様へ ― 今後の学習目標'}
+                            </h3>
+                            {isNationalExamSelected ? (
+                                <>
+                                    <p style={{ margin: '0 0 12px 0', lineHeight: 1.8, fontSize: '15px', color: '#333' }}>
+                                        今回の合否表示は、登録された解答・正答による自己採点の結果です。正式な合否を示すものではありません。最終的な結果は、厚生労働省の公式発表でご確認ください。
+                                    </p>
+                                    <p style={{ margin: '0 0 12px 0', lineHeight: 1.8, fontSize: '15px', color: '#333' }}>
+                                        {officialNationalExamAnnouncement
+                                            ? `第${officialNationalExamAnnouncement.examNumber}回柔道整復師国家試験の正式な合格発表は、${officialNationalExamAnnouncement.announcementText}です。`
+                                            : '選択中の試験回の正式な合格発表日時は、厚生労働省の公式情報をご確認ください。'}
+                                    </p>
+                                    <p style={{ margin: 0, fontSize: '14px' }}>
+                                        <a href="https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/goukaku.html" target="_blank" rel="noreferrer" style={{ color: '#1565c0' }}>
+                                            厚生労働省の国家試験合格発表を確認する
+                                        </a>
+                                        {officialNationalExamAnnouncement && nationalExamSchedule?.sourceUrl && (
+                                            <>
+                                                {' ・ '}
+                                                <a href={nationalExamSchedule.sourceUrl} target="_blank" rel="noreferrer" style={{ color: '#1565c0' }}>
+                                                    発表日時の公式情報
+                                                </a>
+                                            </>
+                                        )}
+                                    </p>
+                                </>
+                            ) : (
+                                <>
+                                    {guidance.paragraphs.map((text, index) => (
+                                        <p key={index} style={{ margin: '0 0 12px 0', lineHeight: 1.8, fontSize: '15px', color: '#333' }}>{text}</p>
+                                    ))}
+                                    {guidance.isNationalExamYear && (
+                                        <p style={{ margin: 0, fontSize: '14px' }}>
+                                            <a href="https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/judouseihukushi/" target="_blank" rel="noreferrer" style={{ color: '#1565c0' }}>
+                                                厚生労働省の柔道整復師国家試験に関する公式情報
+                                            </a>
+                                        </p>
+                                    )}
+                                </>
                             )}
                         </div>
                     </div>

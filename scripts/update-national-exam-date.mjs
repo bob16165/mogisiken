@@ -38,10 +38,16 @@ const nextParagraph = noticeHtml
   .match(/<p\b[^>]*>\s*(令和[^<]+)<\/p>/);
 if (!nextParagraph) throw new Error('厚生労働省ページから試験日を読み取れません');
 
+const resultAnnouncementMatch = noticeHtml.match(
+  /試験の合格者は、(令和[０-９\d]+\s*年\s*[０-９\d]+\s*月\s*[０-９\d]+\s*日(?:（[^）]+）)?(?:午前|午後)\s*[０-９\d]+\s*時(?:\s*[０-９\d]+\s*分)?)[^<]*発表する/
+);
+if (!resultAnnouncementMatch) throw new Error('厚生労働省ページから合格発表日を読み取れません');
+
 const schedule = {
   examNumber: Number(normalizeDigits(noticeMatch[1])),
   examDate: parseReiwaDate(nextParagraph[1]),
   announcedAt: parseReiwaDate(issuingParagraph[1]),
+  resultAnnouncementText: resultAnnouncementMatch[1].replace(/\s+/g, ''),
   sourceUrl
 };
 if (!Number.isInteger(schedule.examNumber) || schedule.examNumber < 1) {
@@ -49,7 +55,7 @@ if (!Number.isInteger(schedule.examNumber) || schedule.examNumber < 1) {
 }
 
 if (process.argv.includes('--check')) {
-  console.log(`確認済み: 第${schedule.examNumber}回、試験日 ${schedule.examDate}、発表日 ${schedule.announcedAt}`);
+  console.log(`確認済み: 第${schedule.examNumber}回、試験日 ${schedule.examDate}、合格発表 ${schedule.resultAnnouncementText}`);
 } else {
   const content = `${JSON.stringify(schedule, null, 2)}\n`;
   const currentContent = await readFile(outputPath, 'utf8').catch(error => {
@@ -59,8 +65,8 @@ if (process.argv.includes('--check')) {
 
   if (currentContent !== content) {
     await writeFile(outputPath, content);
-    console.log(`試験日程を更新しました: 第${schedule.examNumber}回、${schedule.examDate}`);
+    console.log(`試験日程を更新しました: 第${schedule.examNumber}回、試験日 ${schedule.examDate}、合格発表 ${schedule.resultAnnouncementText}`);
   } else {
-    console.log(`試験日程に変更はありません: 第${schedule.examNumber}回、${schedule.examDate}`);
+    console.log(`試験日程に変更はありません: 第${schedule.examNumber}回、試験日 ${schedule.examDate}、合格発表 ${schedule.resultAnnouncementText}`);
   }
 }
