@@ -7981,8 +7981,36 @@
             };
         }
 
-        function getOfficialNationalExamAnnouncement(exam, nationalExamSchedule) {
+        function getNationalExamOfficialInfo(exam) {
             if (!isNationalExam(exam)) return null;
+            const examName = String(exam?.examName || '');
+            const officialInfo = [
+                {
+                    pattern: /柔道整復師|柔整/,
+                    label: '柔道整復師国家試験',
+                    url: 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/judouseihukushi/'
+                },
+                {
+                    pattern: /あん摩|あんま|按摩/,
+                    label: 'あん摩マッサージ指圧師国家試験',
+                    url: 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/anma/'
+                },
+                {
+                    pattern: /きゅう師|灸師/,
+                    label: 'きゅう師国家試験',
+                    url: 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/kyushi/'
+                },
+                {
+                    pattern: /はり師|鍼師/,
+                    label: 'はり師国家試験',
+                    url: 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/harishi/'
+                }
+            ].find(info => info.pattern.test(examName));
+            return officialInfo ? { label: officialInfo.label, url: officialInfo.url } : null;
+        }
+
+        function getOfficialNationalExamAnnouncement(exam, nationalExamSchedule) {
+            if (getNationalExamOfficialInfo(exam)?.label !== '柔道整復師国家試験') return null;
             const examNumberMatch = String(exam?.examName || '').match(/第\s*([０-９\d]+)\s*回/);
             if (!examNumberMatch) return null;
             const examNumber = Number(examNumberMatch[1].replace(/[０-９]/g, digit =>
@@ -8168,6 +8196,7 @@
             const guidance = buildParentGuidance(result, previousResult, academicInfo, nationalExamSchedule);
             const { th } = guidance;
             const isNationalExamSelected = isNationalExam(currentExam);
+            const nationalExamOfficialInfo = isNationalExamSelected ? getNationalExamOfficialInfo(currentExam) : null;
             const nationalExamPassStatus = isNationalExamSelected ? getPassStatus(result) : null;
             const officialNationalExamAnnouncement = isNationalExamSelected
                 ? getOfficialNationalExamAnnouncement(currentExam, nationalExamSchedule)
@@ -8336,9 +8365,13 @@
                                             : '選択中の試験回の正式な合格発表日時は、厚生労働省の公式情報をご確認ください。'}
                                     </p>
                                     <p style={{ margin: 0, fontSize: '14px' }}>
-                                        <a href="https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/goukaku.html" target="_blank" rel="noreferrer" style={{ color: '#1565c0' }}>
-                                            厚生労働省の国家試験合格発表を確認する
-                                        </a>
+                                        {nationalExamOfficialInfo ? (
+                                            <a href={nationalExamOfficialInfo.url} target="_blank" rel="noreferrer" style={{ color: '#1565c0' }}>
+                                                厚生労働省の{nationalExamOfficialInfo.label}公式情報を確認する
+                                            </a>
+                                        ) : (
+                                            <span>試験の種類を特定できないため、公式情報へのリンクを表示できません。</span>
+                                        )}
                                         {officialNationalExamAnnouncement && nationalExamSchedule?.sourceUrl && (
                                             <>
                                                 {' ・ '}

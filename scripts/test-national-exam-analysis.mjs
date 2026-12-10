@@ -15,13 +15,24 @@ assert.ok(!appHtml.includes('buildNationalExamAnalysis'), 'The browser must not 
 assert.ok(appHtml.includes("supabase.functions.invoke('national-exam-analysis'"));
 assert.ok(appHtml.includes('nationalExamId: currentExam.id'));
 assert.ok(appHtml.includes('mockExamIds'));
-const announcementHelperStart = appHtml.indexOf('        function getOfficialNationalExamAnnouncement(');
-const announcementHelperEnd = appHtml.indexOf('        function getParentSubjectEntries(', announcementHelperStart);
-assert.ok(announcementHelperStart >= 0 && announcementHelperEnd > announcementHelperStart);
-const getOfficialNationalExamAnnouncement = new Function(
+const nationalExamInfoHelperStart = appHtml.indexOf('        function getNationalExamOfficialInfo(');
+const nationalExamInfoHelperEnd = appHtml.indexOf('        function getParentSubjectEntries(', nationalExamInfoHelperStart);
+assert.ok(nationalExamInfoHelperStart >= 0 && nationalExamInfoHelperEnd > nationalExamInfoHelperStart);
+const nationalExamInfoHelpers = new Function(
   'isNationalExam',
-  `${appHtml.slice(announcementHelperStart, announcementHelperEnd)}\nreturn getOfficialNationalExamAnnouncement;`
+  `${appHtml.slice(nationalExamInfoHelperStart, nationalExamInfoHelperEnd)}\nreturn { getNationalExamOfficialInfo, getOfficialNationalExamAnnouncement };`
 )(isNationalExam);
+const { getNationalExamOfficialInfo, getOfficialNationalExamAnnouncement } = nationalExamInfoHelpers;
+const officialNationalExamTypes = [
+  ['第35回柔道整復師国家試験', '柔道整復師国家試験', 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/judouseihukushi/'],
+  ['第35回はり師国家試験', 'はり師国家試験', 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/harishi/'],
+  ['第35回きゅう師国家試験', 'きゅう師国家試験', 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/kyushi/'],
+  ['第35回あん摩マッサージ指圧師国家試験', 'あん摩マッサージ指圧師国家試験', 'https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/anma/']
+];
+for (const [examName, label, url] of officialNationalExamTypes) {
+  assert.deepEqual(getNationalExamOfficialInfo({ examName }), { label, url });
+}
+assert.equal(getNationalExamOfficialInfo({ examName: '第35回国家試験' }), null);
 const nationalExamSchedule = JSON.parse(readFileSync(new URL('../app/national-exam-date.json', import.meta.url), 'utf8'));
 assert.deepEqual(
   getOfficialNationalExamAnnouncement({ examName: `第${nationalExamSchedule.examNumber}回柔道整復師国家試験` }, nationalExamSchedule),
@@ -42,7 +53,7 @@ assert.ok(parentViewSource.includes('{isNationalExamSelected && ('));
 assert.ok(parentViewSource.includes('{!isNationalExamSelected && ('));
 assert.ok(parentViewSource.includes('国家試験の合否（自己採点）'));
 assert.ok(parentViewSource.includes('正式な合否を示すものではありません'));
-assert.ok(parentViewSource.includes('厚生労働省の国家試験合格発表を確認する'));
+assert.ok(parentViewSource.includes('nationalExamOfficialInfo.url'));
 
 const answerParserStart = appHtml.indexOf('// 模範解答データ読み込み（横形式）');
 const answerParserEnd = appHtml.indexOf('// 出題基準データ読み込み（横形式）', answerParserStart);
