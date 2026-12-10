@@ -338,7 +338,9 @@
                 mockCoverageRate,
                 mockCoverageLevel: mockCoverageRate === null
                     ? null
-                    : mockCoverageRate >= 50 ? '高' : mockCoverageRate > 0 ? '低' : '未出題'
+                    : mockCoverageRate >= 50 ? '高'
+                        : mockCoverageRate >= 30 ? '中'
+                            : mockCoverageRate > 0 ? '低' : '未出題'
             });
         });
         return {

@@ -307,21 +307,24 @@ assert.equal(coverageRows.find(area => area.middleName === '骨折').mockCoverag
 assert.equal(coverageRows.find(area => area.middleName === '骨折').mockCoverageLevel, '高');
 assert.equal(coverageRows.find(area => area.middleName === '脱臼').mockCoverageRate, 0);
 assert.equal(coverageRows.find(area => area.middleName === '脱臼').mockCoverageLevel, '未出題');
-const lowCoverageAnalysis = buildNationalExamAnalysis({
+const analyzeCoverageRate = (coveredMockCount, totalMockCount) => buildNationalExamAnalysis({
   nationalExam,
-  nationalResults: [makeResult('low-coverage', 40, 120, { 必修: [
+  nationalResults: [makeResult('coverage-rate', 40, 120, { 必修: [
     { questionNumber: 'Q1', source: '1', isCorrect: true }
   ] })],
-  mockExams: [
-    {
-      exam: mockExam,
-      results: [makeResult('low-coverage', 40, 120, { 必修: [
+  mockExams: Array.from({ length: totalMockCount }, (_, index) => {
+    const isCovered = index < coveredMockCount;
+    return {
+      exam: {
+        ...mockExam,
+        examName: `模試${index + 1}`,
+        questionLayout: isCovered ? [{ section: '前半', start: 10, end: 10, subject: '必修' }] : []
+      },
+      results: isCovered ? [makeResult('coverage-rate', 40, 120, { 必修: [
         { questionNumber: 'Q10', source: '1', isCorrect: true }
-      ] })]
-    },
-    { exam: { ...mockExam, examName: '模試2', questionLayout: [] }, results: [] },
-    { exam: { ...mockExam, examName: '模試3', questionLayout: [] }, results: [] }
-  ],
+      ] })] : []
+    };
+  }),
   sourceMapping: areaMapping, getSourceMappingValue,
   resolveAnalysisArea: question => ({
     majorName: '基礎',
@@ -329,9 +332,13 @@ const lowCoverageAnalysis = buildNationalExamAnalysis({
     displaySource: `基礎 ＞ ${question.source === '1' ? '骨折' : '脱臼'}`
   }),
   isQuestionCorrect
-});
-assert.equal(lowCoverageAnalysis.compositionMatrix.subjects[0].rows[0].mockCoverageRate, 33.3);
-assert.equal(lowCoverageAnalysis.compositionMatrix.subjects[0].rows[0].mockCoverageLevel, '低');
+}).compositionMatrix.subjects[0].rows[0];
+const mediumCoverage = analyzeCoverageRate(3, 10);
+assert.equal(mediumCoverage.mockCoverageRate, 30);
+assert.equal(mediumCoverage.mockCoverageLevel, '中');
+const lowCoverage = analyzeCoverageRate(1, 4);
+assert.equal(lowCoverage.mockCoverageRate, 25);
+assert.equal(lowCoverage.mockCoverageLevel, '低');
 const nationalOnly = buildNationalExamAnalysis({
   nationalExam, nationalResults: actualResults, mockExams: [], sourceMapping,
   getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect

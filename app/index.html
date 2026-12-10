@@ -136,7 +136,7 @@
 <body>
     <div id="root"></div>
 
-    <script type="module" src="./national-exam-analysis.js?v=fe32825f2064"></script>
+    <script type="module" src="./national-exam-analysis.js?v=64af261922d8"></script>
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
         const { isNationalExam, getPassStatus, compareSubjectNames, sortWeaknessAreas, buildNationalExamAnalysis } = window.NationalExamAnalysis;
@@ -6129,7 +6129,7 @@
 
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>科目別の出題領域</summary>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>科目を開くと、登録された問題の大項目・中項目ごとの出題数を国家試験と全模試で比較できます。科目名のカバー率は、国試で出題された領域のうち、1問以上が登録・分類された模試がある領域の割合です。項目内は全模試のうち当該領域が出題された模試の割合で判定し、50%以上は「高」、50%未満で出題ありは「低」、出題なしは「未出題」と表示します。領域はSET番号順で、番号が特定できない領域は末尾に表示します。—はその科目の問題が確認できない場合です。{analysis.compositionMatrix.subjects.some(subject => subject.rows.some(area => area.counts.some(cell => cell.incomplete))) && '登録範囲・解答記録・出典のいずれかに不足や不一致がある試験があり、数値に含まれていない問題があります。'}</p>
+                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>科目を開くと、登録された問題の大項目・中項目ごとの出題数を国家試験と全模試で比較できます。科目名のカバー率は、国試で出題された領域のうち、1問以上が登録・分類された模試がある領域の割合です。項目内は全模試のうち当該領域が出題された模試の割合で判定し、50%以上は「高」、30%以上50%未満は「中」、0%超30%未満は「低」、0%は「未出題」と出題割合を併記します。領域はSET番号順で、番号が特定できない領域は末尾に表示します。—はその科目の問題が確認できない場合です。{analysis.compositionMatrix.subjects.some(subject => subject.rows.some(area => area.counts.some(cell => cell.incomplete))) && '登録範囲・解答記録・出典のいずれかに不足や不一致がある試験があり、数値に含まれていない問題があります。'}</p>
                             {analysis.compositionMatrix.subjects.length === 0 ? <p style={{ color: '#607d8b' }}>出典マッピングと解答記録から分類できる出題領域がありません。</p> : analysis.compositionMatrix.subjects.map(subject => (
                                 <details key={subject.subjectName} style={{ marginBottom: '8px' }}>
                                     <summary style={{ cursor: 'pointer', color: '#1565c0', fontWeight: '600' }}>{subject.subjectName}（国試領域の模試カバー率: {subject.mockCoverage.coveredAreaCount}/{subject.mockCoverage.totalAreaCount}領域・{percent(subject.mockCoverage.rate)}）</summary>
@@ -6143,7 +6143,7 @@
                                                         <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.majorName}</td>
                                                         <td style={{ padding: '8px', borderBottom: '1px solid #edf2ee' }}>{area.middleName || '—'}</td>
                                                         <td style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #edf2ee' }}>{area.counts[0]?.count ?? '—'}</td>
-                                                        <td style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #edf2ee' }}>{area.mockCoverageLevel || '—'}</td>
+                                                        <td style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #edf2ee' }}>{area.mockCoverageRate === null ? '—' : `${area.mockCoverageLevel}（${area.mockCoverageRate}％）`}</td>
                                                         {area.counts.slice(1).map((cell, index) => (
                                                             <td key={index} style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #edf2ee' }}>{cell.count === null ? '—' : cell.count}</td>
                                                         ))}
