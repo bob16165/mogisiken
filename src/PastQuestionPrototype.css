@@ -146,9 +146,13 @@
   border-bottom: 1px solid #dce8f1;
 }
 
-.trend-reference-list strong {
+.trend-reference-list .trend-reference-stats {
   color: #1f2937;
   font-size: 12px;
+}
+
+.trend-reference-list .trend-reference-stats strong {
+  font-weight: 700;
 }
 
 .trend-reference-list small {

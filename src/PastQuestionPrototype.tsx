@@ -716,9 +716,10 @@ export default function PastQuestionPrototype({
       : selectedCategories.length > 0
         ? []
         : analysis.topics;
+    const revisionStart = analysis.summary.subject === '柔道整復学' ? 29 : 28;
     const topics = relevantTopics.map((topic) => ({
       ...topic,
-      recent: summarizeTopicPeriod(analysis, topic.name, 28, 34),
+      recent: summarizeTopicPeriod(analysis, topic.name, revisionStart, 34),
     })).sort((left, right) =>
       (right.recent?.questionCount ?? 0) - (left.recent?.questionCount ?? 0)
         || right.questionCount - left.questionCount,
@@ -729,6 +730,7 @@ export default function PastQuestionPrototype({
     return {
       analysis,
       topics,
+      revisionStart,
       selectedMiddleNames,
       reportUrl: reportUrl.toString(),
     };
@@ -1295,7 +1297,7 @@ export default function PastQuestionPrototype({
               <section className="trend-reference-panel" aria-label="国家試験の出題傾向参考">
                 <div className="trend-reference-heading">
                   <h3>国家試験の出題傾向（参考）</h3>
-                  {trendReference && <span>{trendReference.analysis.summary.subject}・第1〜34回</span>}
+                  {trendReference && <span>{trendReference.analysis.summary.subject}・第{trendReference.revisionStart}〜34回 / 全期間</span>}
                 </div>
                 {trendLedgerError && <p className="warning-message" role="alert">{trendLedgerError}</p>}
                 {!trendLedger && !trendLedgerError && <p className="muted" role="status">出題傾向データを読み込んでいます…</p>}
@@ -1316,10 +1318,10 @@ export default function PastQuestionPrototype({
                         {trendReference.topics.map((topic) => (
                           <li key={topic.name}>
                             <span>{topic.name}</span>
-                            <strong>
-                              全期間 {topic.questionCount}問
-                              <small> · 第28〜34回 {topic.recent?.questionCount ?? 0}問 / {topic.recent?.examAppearances ?? 0}/{topic.recent?.examCount ?? 0}回</small>
-                            </strong>
+                            <span className="trend-reference-stats">
+                              第{trendReference.revisionStart}〜34回 {topic.recent?.questionCount ?? 0}問 / {topic.recent?.examAppearances ?? 0}/{topic.recent?.examCount ?? 0}回
+                              {' · '}<strong>全期間 {topic.questionCount}問</strong>
+                            </span>
                           </li>
                         ))}
                       </ul>

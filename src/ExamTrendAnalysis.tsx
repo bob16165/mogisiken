@@ -27,31 +27,46 @@ interface UploadStatus {
   message: string;
 }
 
-const PERIODS = {
-  preRevision: { id: 'preRevision', label: '第1〜27回（基準刷新前）', start: 1, end: 27 },
-  postRevision: { id: 'postRevision', label: '第28〜34回（基準刷新後）', start: 28, end: 34 },
-  beforeRecent10: { id: 'beforeRecent10', label: '第1〜24回（直近10回より前）', start: 1, end: 24 },
-  recent10: { id: 'recent10', label: '第25〜34回（直近10回）', start: 25, end: 34 },
-  all: { id: 'all', label: '第1〜34回（全期間）', start: 1, end: 34 },
-} as const;
+type PeriodId = 'preRevision' | 'postRevision' | 'beforeRecent10' | 'recent10' | 'all';
+interface Period {
+  id: PeriodId;
+  label: string;
+  start: number;
+  end: number;
+}
 
-type PeriodId = keyof typeof PERIODS;
-type Period = (typeof PERIODS)[PeriodId];
+function periodsForSubject(subject?: string) {
+  const revisionStart = subject === '柔道整復学' ? 29 : 28;
+  const preRevisionEnd = revisionStart - 1;
+  return {
+    preRevision: {
+      id: 'preRevision',
+      label: `第1〜${preRevisionEnd}回（基準刷新前）`,
+      start: 1,
+      end: preRevisionEnd,
+    },
+    postRevision: {
+      id: 'postRevision',
+      label: `第${revisionStart}〜34回（基準刷新後）`,
+      start: revisionStart,
+      end: 34,
+    },
+    beforeRecent10: { id: 'beforeRecent10', label: '第1〜24回（直近10回より前）', start: 1, end: 24 },
+    recent10: { id: 'recent10', label: '第25〜34回（直近10回）', start: 25, end: 34 },
+    all: { id: 'all', label: '第1〜34回（全期間）', start: 1, end: 34 },
+  } satisfies Record<PeriodId, Period>;
+}
 
-const FREQUENCY_PERIODS = [
-  PERIODS.postRevision,
-  PERIODS.recent10,
-  PERIODS.preRevision,
-  PERIODS.beforeRecent10,
-  PERIODS.all,
-];
-
-const COMPARISON_PERIODS = [
-  PERIODS.preRevision,
-  PERIODS.postRevision,
-  PERIODS.beforeRecent10,
-  PERIODS.recent10,
-];
+function frequencyPeriodsForSubject(subject?: string) {
+  const periods = periodsForSubject(subject);
+  return [
+    periods.postRevision,
+    periods.recent10,
+    periods.preRevision,
+    periods.beforeRecent10,
+    periods.all,
+  ];
+}
 
 interface PeriodSummary {
   questionCount: number;
@@ -184,6 +199,7 @@ function findHierarchySelection(
   requestedMajor: string,
   requestedTopic: string,
 ) {
+  const postRevisionPeriod = periodsForSubject(subject.subject).postRevision;
   const candidates = subject.majors.flatMap((major) =>
     major.middleItems.map((middle) => ({ majorName: major.name, topic: middle })));
   return candidates.find(({ majorName, topic }) =>
@@ -194,7 +210,7 @@ function findHierarchySelection(
       .map(({ majorName, topic }) => ({
         majorName,
         topic,
-        summary: summarizeHierarchyTrend(topic.trendCounts, subject, PERIODS.postRevision),
+        summary: summarizeHierarchyTrend(topic.trendCounts, subject, postRevisionPeriod),
       }))
       .sort((left, right) =>
         right.summary.questionCount - left.summary.questionCount
@@ -443,7 +459,12 @@ export default function ExamTrendAnalysis() {
     return () => { active = false; };
   }, []);
 
-  const activePeriod = PERIODS[frequencyPeriod];
+  const periods = useMemo(() => periodsForSubject(analysis?.summary.subject), [analysis?.summary.subject]);
+  const frequencyPeriods = useMemo(
+    () => frequencyPeriodsForSubject(analysis?.summary.subject),
+    [analysis?.summary.subject],
+  );
+  const activePeriod = periods[frequencyPeriod];
   const activeHierarchy = !uploadedAnalysis ? majorLedger[selectedSubject] : undefined;
   const rankedTopics = useMemo(
     () => analysis ? rankTopicsForPeriod(analysis, activePeriod) : [],
@@ -514,17 +535,27 @@ export default function ExamTrendAnalysis() {
     () => {
       if (!analysis || !selectedTopic) return [];
       if (selectedHierarchyTopic && activeHierarchy) {
-        return COMPARISON_PERIODS.map((period) => ({
+        return [
+          periods.preRevision,
+          periods.postRevision,
+          periods.beforeRecent10,
+          periods.recent10,
+        ].map((period) => ({
           period,
           summary: summarizeHierarchyTrend(selectedHierarchyTopic.trendCounts, activeHierarchy, period),
         }));
       }
-      return COMPARISON_PERIODS.map((period) => ({
+      return [
+        periods.preRevision,
+        periods.postRevision,
+        periods.beforeRecent10,
+        periods.recent10,
+      ].map((period) => ({
         period,
         summary: summarizeTopicPeriod(analysis, selectedTopic, period),
       }));
     },
-    [activeHierarchy, analysis, selectedHierarchyTopic, selectedTopic],
+    [activeHierarchy, analysis, periods, selectedHierarchyTopic, selectedTopic],
   );
 
   async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
@@ -678,7 +709,7 @@ export default function ExamTrendAnalysis() {
               </label>
             </div>
             <div className="period-tabs" role="group" aria-label="ランキング期間">
-              {FREQUENCY_PERIODS.map((period) => (
+              {frequencyPeriods.map((period) => (
                 <button
                   type="button"
                   className={period.id === frequencyPeriod ? 'period-tab active' : 'period-tab'}
@@ -730,7 +761,7 @@ export default function ExamTrendAnalysis() {
               </label>
             </div>
             <div className="period-tabs" role="group" aria-label="ランキング期間">
-              {FREQUENCY_PERIODS.map((period) => (
+              {frequencyPeriods.map((period) => (
                 <button
                   type="button"
                   className={period.id === frequencyPeriod ? 'period-tab active' : 'period-tab'}
@@ -814,7 +845,7 @@ export default function ExamTrendAnalysis() {
                 </article>
               ))}
             </div>
-            <p className="period-caveat">第28回以降は出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
+            <p className="period-caveat">柔道整復学は第29回以降、その他の科目は第28回以降を出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
           </section>
 
           <section className="frequent-words panel">
