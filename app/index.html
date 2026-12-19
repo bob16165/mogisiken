@@ -36,6 +36,59 @@
                 line-height: 1.45;
             }
 
+            .no-exam-shell {
+                padding: 12px !important;
+            }
+
+            .no-exam-card {
+                padding: 14px !important;
+            }
+
+            .no-exam-header-top {
+                align-items: flex-start !important;
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .no-exam-header-title {
+                font-size: 20px !important;
+                line-height: 1.4;
+            }
+
+            .no-exam-header-actions {
+                width: 100%;
+                flex-wrap: wrap;
+                gap: 8px !important;
+            }
+
+            .no-exam-header-actions > select,
+            .no-exam-header-actions > button {
+                flex: 1 1 140px;
+                min-height: 42px;
+            }
+
+            .no-exam-header-actions > div {
+                flex: 1 1 100%;
+            }
+
+            .no-exam-header-actions > div button {
+                width: 100%;
+            }
+
+            .no-exam-header-actions .student-logout-button {
+                flex: 0 0 auto;
+                width: 180px !important;
+                min-height: 0 !important;
+                padding: 6px 20px !important;
+                font-size: 14px !important;
+                line-height: 1.2;
+                white-space: nowrap;
+            }
+
+            .no-exam-navigation {
+                flex-direction: column;
+                align-items: flex-end;
+            }
         }
 
         @media (max-width: 600px) {
@@ -6859,13 +6912,13 @@
             // 試験データが無い場合の処理
             if (!currentExam || !currentExam.students || currentExam.students.length === 0) {
                 return (
-                    <div style={{ minHeight: '100vh', background: '#f5f5f5', padding: '20px' }}>
-                        <div style={{ maxWidth: '1200px', margin: '0 auto', background: 'white', borderRadius: '8px', padding: '30px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                                <h2 style={{ color: '#333' }}>
+                    <div className="no-exam-shell" style={{ minHeight: '100vh', background: '#f5f5f5', padding: '20px' }}>
+                        <div className="no-exam-card" style={{ maxWidth: '1200px', margin: '0 auto', background: 'white', borderRadius: '8px', padding: '30px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                            <div className="no-exam-header-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                                <h2 className="no-exam-header-title" style={{ color: '#333' }}>
                                     {user.isTeacher ? `ようこそ、${user.name}先生` : `ようこそ、${user.name}さん`}
                                 </h2>
-                                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                                <div className="no-exam-header-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                                     {user.isTeacher && (
                                         <select aria-label="学年を選択" value={selectedGrade} onChange={(e) => onGradeChange(e.target.value)} style={{ padding: '10px', borderRadius: '6px', border: '1px solid #ddd' }}>
                                             <option value="">先に学年を選択</option>
@@ -6899,20 +6952,22 @@
                                         padding: '10px 12px', fontSize: '13px', background: '#e3f2fd', color: '#1565c0',
                                         border: 'none', borderRadius: '5px', cursor: 'pointer'
                                     }}>パスワード変更</button>}
-                                    {(user.role === 'student' || user.role === 'teacher') && <a href="./past-questions.html" style={{
-                                        padding: '10px 14px', fontSize: '14px', background: '#1565c0', color: 'white',
-                                        borderRadius: '6px', cursor: 'pointer', textDecoration: 'none', fontWeight: '600'
-                                    }}>柔整過去問</a>}
-                                    {(user.role === 'student' || user.role === 'teacher') && <a href="../exam-trend-analysis.html" target="_blank" rel="noopener noreferrer" style={{
-                                        padding: '10px 14px', fontSize: '14px', background: '#e8f5e9', color: '#2e7d32',
-                                        border: '1px solid #a5d6a7', borderRadius: '6px', cursor: 'pointer',
-                                        textDecoration: 'none', fontWeight: '600'
-                                    }}>過去問分析</a>}
-                                    <button onClick={onLogout} className={user.role === 'student' ? 'student-logout-button' : undefined} style={{
-                                        padding: '10px 20px', fontSize: '14px', fontWeight: '600',
-                                        background: '#f44336', color: 'white', border: 'none',
-                                        borderRadius: '6px', cursor: 'pointer'
-                                    }}>ログアウト</button>
+                                    <div className="no-exam-navigation" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                        {(user.role === 'student' || user.role === 'teacher') && <a href="./past-questions.html" style={{
+                                            padding: '10px 14px', fontSize: '14px', background: '#1565c0', color: 'white',
+                                            borderRadius: '6px', cursor: 'pointer', textDecoration: 'none', fontWeight: '600'
+                                        }}>柔整過去問</a>}
+                                        {(user.role === 'student' || user.role === 'teacher') && <a href="../exam-trend-analysis.html" target="_blank" rel="noopener noreferrer" style={{
+                                            padding: '10px 14px', fontSize: '14px', background: '#e8f5e9', color: '#2e7d32',
+                                            border: '1px solid #a5d6a7', borderRadius: '6px', cursor: 'pointer',
+                                            textDecoration: 'none', fontWeight: '600'
+                                        }}>過去問分析</a>}
+                                        <button onClick={onLogout} className={user.role === 'student' ? 'student-logout-button' : undefined} style={{
+                                            padding: '10px 20px', fontSize: '14px', fontWeight: '600',
+                                            background: '#f44336', color: 'white', border: 'none',
+                                            borderRadius: '6px', cursor: 'pointer'
+                                        }}>ログアウト</button>
+                                    </div>
                                 </div>
                             </div>
                             <NationalExamCountdown
