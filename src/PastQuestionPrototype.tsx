@@ -420,9 +420,6 @@ export default function PastQuestionPrototype({
         setSavedSets([]);
         setStudyReady(false);
       };
-      const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
-        if (event === 'SIGNED_OUT' && active) clearAccess();
-      });
 
       const loadPrivateWorkbook = async () => {
         const currentGeneration = ++loadGeneration;
@@ -520,6 +517,16 @@ export default function PastQuestionPrototype({
         }
       };
 
+      const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+        if (!active) return;
+        if (event === 'SIGNED_OUT') {
+          clearAccess();
+        } else if (event === 'SIGNED_IN') {
+          window.setTimeout(() => {
+            if (active) void loadPrivateWorkbook();
+          }, 0);
+        }
+      });
       void loadPrivateWorkbook();
       return () => {
         active = false;

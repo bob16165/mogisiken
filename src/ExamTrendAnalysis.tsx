@@ -378,24 +378,29 @@ export default function ExamTrendAnalysis() {
 
   useEffect(() => {
     let active = true;
+    let loadGeneration = 0;
+    const supabaseUrl = window.localStorage.getItem('mogisiken_supabase_url');
+    const supabaseAnonKey = window.localStorage.getItem('mogisiken_supabase_anon_key');
+    const supabase = supabaseUrl && supabaseAnonKey
+      ? createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      })
+      : undefined;
     const loadLedger = async () => {
+      const currentGeneration = ++loadGeneration;
+      setAccessStatus('loading');
       try {
-        const supabaseUrl = window.localStorage.getItem('mogisiken_supabase_url');
-        const supabaseAnonKey = window.localStorage.getItem('mogisiken_supabase_anon_key');
-        if (!supabaseUrl || !supabaseAnonKey) {
-          if (active) {
+        if (!supabase) {
+          if (active && currentGeneration === loadGeneration) {
             setAccessError('システムのSupabase接続設定がありません。システム画面からログインしてください。');
             setAccessStatus('signedOut');
           }
           return;
         }
-        const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
-        });
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
         if (!sessionData.session) {
-          if (active) setAccessStatus('signedOut');
+          if (active && currentGeneration === loadGeneration) setAccessStatus('signedOut');
           return;
         }
         const { data: profile, error: profileError } = await supabase.from('app_users')
@@ -418,7 +423,7 @@ export default function ExamTrendAnalysis() {
           Object.keys(loaded).some((subject) => !loadedMajor[subject])) {
           throw new Error('分析帳簿と大項目データの科目が一致しません。');
         }
-        if (!active) return;
+        if (!active || currentGeneration !== loadGeneration) return;
         const displayMajorLedger = Object.fromEntries(
           Object.entries(loadedMajor).map(([subject, hierarchy]) => [subject, splitJudoRegionMajors(hierarchy)]),
         );
@@ -439,13 +444,33 @@ export default function ExamTrendAnalysis() {
         setSelectedTopic(selection?.topic.name ?? initial.topics[0]?.name ?? '');
         setAccessStatus('ready');
       } catch (error) {
-        if (!active) return;
+        if (!active || currentGeneration !== loadGeneration) return;
         setAccessError(error instanceof Error ? error.message : '出題傾向データを読み込めませんでした。');
         setAccessStatus('error');
       }
     };
+    const { data: authListener } = supabase?.auth.onAuthStateChange((event) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT') {
+        loadGeneration += 1;
+        setAnalysis(null);
+        setLedger({});
+        setMajorLedger({});
+        setIsAdmin(false);
+        setAccessError('');
+        setAccessStatus('signedOut');
+      } else if (event === 'SIGNED_IN') {
+        window.setTimeout(() => {
+          if (active) void loadLedger();
+        }, 0);
+      }
+    }) ?? { data: undefined };
     void loadLedger();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      loadGeneration += 1;
+      authListener?.subscription.unsubscribe();
+    };
   }, []);
 
   const periods = useMemo(() => periodsForJudoTrend(), []);
