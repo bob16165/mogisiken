@@ -716,7 +716,7 @@ export default function PastQuestionPrototype({
       : selectedCategories.length > 0
         ? []
         : analysis.topics;
-    const revisionStart = analysis.summary.subject === '柔道整復学' ? 29 : 28;
+    const revisionStart = 29;
     const topics = relevantTopics.map((topic) => ({
       ...topic,
       recent: summarizeTopicPeriod(analysis, topic.name, revisionStart, 34),

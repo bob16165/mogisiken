@@ -35,8 +35,8 @@ interface Period {
   end: number;
 }
 
-function periodsForSubject(subject?: string) {
-  const revisionStart = subject === '柔道整復学' ? 29 : 28;
+function periodsForJudoTrend() {
+  const revisionStart = 29;
   const preRevisionEnd = revisionStart - 1;
   return {
     preRevision: {
@@ -55,17 +55,6 @@ function periodsForSubject(subject?: string) {
     recent10: { id: 'recent10', label: '第25〜34回（直近10回）', start: 25, end: 34 },
     all: { id: 'all', label: '第1〜34回（全期間）', start: 1, end: 34 },
   } satisfies Record<PeriodId, Period>;
-}
-
-function frequencyPeriodsForSubject(subject?: string) {
-  const periods = periodsForSubject(subject);
-  return [
-    periods.postRevision,
-    periods.recent10,
-    periods.preRevision,
-    periods.beforeRecent10,
-    periods.all,
-  ];
 }
 
 interface PeriodSummary {
@@ -199,7 +188,7 @@ function findHierarchySelection(
   requestedMajor: string,
   requestedTopic: string,
 ) {
-  const postRevisionPeriod = periodsForSubject(subject.subject).postRevision;
+  const postRevisionPeriod = periodsForJudoTrend().postRevision;
   const candidates = subject.majors.flatMap((major) =>
     major.middleItems.map((middle) => ({ majorName: major.name, topic: middle })));
   return candidates.find(({ majorName, topic }) =>
@@ -459,10 +448,16 @@ export default function ExamTrendAnalysis() {
     return () => { active = false; };
   }, []);
 
-  const periods = useMemo(() => periodsForSubject(analysis?.summary.subject), [analysis?.summary.subject]);
+  const periods = useMemo(() => periodsForJudoTrend(), []);
   const frequencyPeriods = useMemo(
-    () => frequencyPeriodsForSubject(analysis?.summary.subject),
-    [analysis?.summary.subject],
+    () => [
+      periods.postRevision,
+      periods.recent10,
+      periods.preRevision,
+      periods.beforeRecent10,
+      periods.all,
+    ],
+    [periods],
   );
   const activePeriod = periods[frequencyPeriod];
   const activeHierarchy = !uploadedAnalysis ? majorLedger[selectedSubject] : undefined;
@@ -845,7 +840,7 @@ export default function ExamTrendAnalysis() {
                 </article>
               ))}
             </div>
-            <p className="period-caveat">柔道整復学は第29回以降、その他の科目は第28回以降を出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
+            <p className="period-caveat">柔整版では全科目とも第29回以降を出題基準の刷新後として分けています。中項目の分類や基準の変更も影響しうるため、刷新前後の単純な同条件比較ではなく参考指標としてご覧ください。</p>
           </section>
 
           <section className="frequent-words panel">
