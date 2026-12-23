@@ -5891,6 +5891,37 @@
             );
         }
 
+        function sortAreaRates(areas, selectedSubject, direction) {
+            return [...areas]
+                .filter(area => selectedSubject === 'all' || area.subjectName === selectedSubject)
+                .sort((a, b) => {
+                    const difference = area => area.passed.correctRate === null || area.failed.correctRate === null
+                        ? null
+                        : area.passed.correctRate - area.failed.correctRate;
+                    const aDifference = difference(a);
+                    const bDifference = difference(b);
+                    if (aDifference === null) return bDifference === null ? a.majorName.localeCompare(b.majorName, 'ja') : 1;
+                    if (bDifference === null) return -1;
+                    const sortDifference = direction === 'asc'
+                        ? aDifference - bDifference
+                        : bDifference - aDifference;
+                    return sortDifference
+                        || a.majorName.localeCompare(b.majorName, 'ja')
+                        || String(a.middleName || '').localeCompare(String(b.middleName || ''), 'ja');
+                });
+        }
+
+        function selectMiddleRateRows(areas, compositionSubjects, subject, major, order) {
+            const filtered = sortAreaRates(areas, subject, order)
+                .filter(area => major === 'all' || area.majorName === major);
+            if (order !== 'set') return filtered;
+            const areaOrder = new Map(compositionSubjects.flatMap(item => item.rows.map(row => row.key))
+                .map((key, index) => [key, index]));
+            return filtered.sort((a, b) =>
+                (areaOrder.get(a.key) ?? Infinity) - (areaOrder.get(b.key) ?? Infinity)
+            );
+        }
+
         function NationalExamAnalysisView({ allExams, currentExam, currentExamIndex, nationalResults, sourceMapping, onBack }) {
             const mockExamIds = React.useMemo(() => (allExams || [])
                 .slice(0, currentExamIndex)
@@ -5909,6 +5940,7 @@
             const [majorRateSubject, setMajorRateSubject] = useState('all');
             const [majorRateSortDirection, setMajorRateSortDirection] = useState('desc');
             const [middleRateSubject, setMiddleRateSubject] = useState('all');
+            const [middleRateMajor, setMiddleRateMajor] = useState('all');
             const [middleRateSortDirection, setMiddleRateSortDirection] = useState('desc');
 
             useEffect(() => {
@@ -6025,25 +6057,16 @@
                     return `${command}${trendX(index)},${trendY(value)}`;
                 }).join(' ');
             };
-            const sortAreaRates = (areas, selectedSubject, direction) => [...areas]
-                .filter(area => selectedSubject === 'all' || area.subjectName === selectedSubject)
-                .sort((a, b) => {
-                    const difference = area => area.passed.correctRate === null || area.failed.correctRate === null
-                        ? null
-                        : area.passed.correctRate - area.failed.correctRate;
-                    const aDifference = difference(a);
-                    const bDifference = difference(b);
-                    if (aDifference === null) return bDifference === null ? a.majorName.localeCompare(b.majorName, 'ja') : 1;
-                    if (bDifference === null) return -1;
-                    const sortDifference = direction === 'asc'
-                        ? aDifference - bDifference
-                        : bDifference - aDifference;
-                    return sortDifference
-                        || a.majorName.localeCompare(b.majorName, 'ja')
-                        || String(a.middleName || '').localeCompare(String(b.middleName || ''), 'ja');
-                });
             const sortedMajorRates = sortAreaRates(performance.majorRates, majorRateSubject, majorRateSortDirection);
-            const sortedMiddleRates = sortAreaRates(performance.middleRates, middleRateSubject, middleRateSortDirection);
+            const middleRateMajors = [...new Set(performance.middleRates
+                .filter(area => middleRateSubject === 'all' || area.subjectName === middleRateSubject)
+                .map(area => area.majorName))];
+            const middleRateSetNumbers = new Map(analysis.compositionMatrix.subjects
+                .flatMap(subject => subject.rows.map(row => [row.key, row.setNumbers])));
+            const sortedMiddleRates = selectMiddleRateRows(
+                performance.middleRates, analysis.compositionMatrix.subjects,
+                middleRateSubject, middleRateMajor, middleRateSortDirection
+            );
             const subjectChart = {
                 width: 980,
                 left: 150,
@@ -6347,29 +6370,37 @@
                                     <>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 16px', margin: '10px 0', alignItems: 'center', fontSize: '13px' }}>
                                             <label>科目
-                                                <select value={middleRateSubject} onChange={event => setMiddleRateSubject(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                <select value={middleRateSubject} onChange={event => { setMiddleRateSubject(event.target.value); setMiddleRateMajor('all'); }} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
                                                     <option value="all">全科目</option>
                                                     {[...new Set(performance.middleRates.map(area => area.subjectName))].map(subjectName => <option key={subjectName} value={subjectName}>{subjectName}</option>)}
                                                 </select>
                                             </label>
-                                            <label>差の並び順
+                                            <label>大項目
+                                                <select value={middleRateMajor} onChange={event => setMiddleRateMajor(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
+                                                    <option value="all">すべての大項目</option>
+                                                    {middleRateMajors.map(majorName => <option key={majorName} value={majorName}>{majorName}</option>)}
+                                                </select>
+                                            </label>
+                                            <label>並び順
                                                 <select value={middleRateSortDirection} onChange={event => setMiddleRateSortDirection(event.target.value)} style={{ marginLeft: '7px', padding: '7px 9px', border: '1px solid #cfd8dc', borderRadius: '5px' }}>
                                                     <option value="desc">降順（合格者−不合格者の差）</option>
                                                     <option value="asc">昇順（合格者−不合格者の差）</option>
+                                                    <option value="set">科目・SET番号順</option>
                                                 </select>
                                             </label>
                                         </div>
-                                        {sortedMiddleRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>選択した科目に比較できる中項目がありません。</p> : (
+                                        {sortedMiddleRates.length === 0 ? <p style={{ color: '#607d8b', fontSize: '13px' }}>選択した科目・大項目に比較できる中項目がありません。</p> : (
                                             <div style={{ overflowX: 'auto', marginTop: '8px' }}>
                                                 <table style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', fontSize: '12px' }}>
                                                     <thead><tr style={{ background: '#f3e5f5' }}>
-                                                        {['科目', '大項目', '中項目', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
+                                                        {['科目', '大項目', '中項目', 'SET番号', '合格者正答率', '不合格者正答率', '差（合格者−不合格者）'].map(label => <th key={label} style={{ padding: '8px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
                                                     </tr></thead>
                                                     <tbody>{sortedMiddleRates.map(area => (
                                                         <tr key={area.key}>
                                                             <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
                                                             <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.majorName}</td>
                                                             <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{area.middleName}</td>
+                                                            <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{middleRateSetNumbers.get(area.key)?.join('、') || '—'}</td>
                                                             <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.passed)}</td>
                                                             <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{areaAccuracy(area.failed)}</td>
                                                             <td style={{ padding: '8px', borderBottom: '1px solid #f0ebf2' }}>{rateDifference(area.passed.correctRate, area.failed.correctRate)}</td>
@@ -6471,7 +6502,11 @@
 
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</summary>
-                            <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>国試の失点ごとに、同じ学生・領域の模試成績を分類します。模試３問以下は問題数不足、４問以上で全問正答なら模試では正答。比較できる直近３回の正答率がそれ以前より高ければ改善後に失点を優先し、それ以外は通算50%未満または直近３回すべてに誤答があれば弱点一致、残りは要確認です。直近は模試の登録順です。数値の見出しを押すと降順・昇順を切り替えます。「過去模試の誤答」は国試失点ごとに集計した誤答数で並び替えます。</p>
+                            {analysis.weaknessRuleVersion === 2 ? (
+                                <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>国試の失点ごとに同じ学生・領域の模試成績を分類します。改善判定は直近３回とそれ以前３回以上を比較し、以前50%以下、直近３回が３分の２以上かつ25ポイント以上上昇、直近２回が75%以上の場合に優先します。それ以外で通算・直近３回・直近２回のいずれかが50%未満なら弱点一致です。模試ではおおむね正答は通算60%以上、直近３回が３分の２以上、直近２回が75%以上の場合です。比較可能な模試が２回未満、または２回で弱点に該当しない場合は問題数不足、残りは要確認です。直近は模試の登録順で、該当領域の問題を照合できない回は除きます。件数は国試の失点ごと、人数は領域ごとの実人数です。数値の見出しを押すと並び順を切り替えます。</p>
+                            ) : (
+                                <p role="alert" style={{ margin: '0 0 12px', color: '#b71c1c', fontSize: '12px' }}>分析関数が旧版のため、旧判定条件で表示しています。新しい判定と失点人数を表示するには分析関数の更新が必要です。</p>
+                            )}
                             {analysis.weaknessByArea.length === 0 ? (
                                 <p style={{ color: '#607d8b' }}>出典マッピングと解答記録の両方がある失点データはありません。</p>
                             ) : (
@@ -6490,9 +6525,10 @@
                                             {['科目', '大項目 ＞ 中項目'].map(label => <th key={label} scope="col" style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>{label}</th>)}
                                             {[
                                                 { key: 'nationalMisses', label: '国試失点件数' },
+                                                { key: 'nationalMissStudents', label: '国試失点人数' },
                                                 { key: 'weakAgreement', label: '弱点一致' },
                                                 { key: 'weakImproved', label: '改善後に失点' },
-                                                { key: 'weakMismatch', label: '模試では正答' },
+                                                { key: 'weakMismatch', label: analysis.weaknessRuleVersion === 2 ? '模試ではおおむね正答' : '模試では正答' },
                                                 { key: 'insufficientQuestions', label: '問題数不足' },
                                                 { key: 'needsReview', label: '要確認' },
                                                 { key: 'priorIncorrect', label: '過去模試の誤答' }
@@ -6509,6 +6545,7 @@
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.subjectName}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.displayName}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.nationalMisses}</td>
+                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.nationalMissStudents ?? '—'}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakAgreement}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakImproved}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakMismatch}</td>
@@ -6600,6 +6637,7 @@
                                 </details>
                                 <details style={{ marginTop: '10px' }}>
                                     <summary style={{ cursor: 'pointer', color: '#37474f', fontWeight: '600' }}>国家試験で失点した問題（{filteredStudentMisses.length}件）</summary>
+                                    <p style={{ color: '#607d8b', fontSize: '12px' }}>問題正答率は国試の合否を判定できる学生のうち、各試験を受験し正誤を判定できる人数で集計しています。</p>
                                     {studentMisses.length > 0 && (
                                         <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '10px 0', fontSize: '13px' }}>
                                             科目
@@ -6621,7 +6659,10 @@
                                             </tr></thead>
                                             <tbody>{filteredStudentMisses.map(item => (
                                                 <tr key={`${item.nationalQuestionNumber}-${item.area.key}`}>
-                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.nationalQuestionNumber}</td>
+                                                    <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>
+                                                        {item.nationalQuestionNumber}
+                                                        <div style={{ color: '#607d8b' }}>{item.nationalQuestionRate ? `正答率 ${percent(item.nationalQuestionRate.correctRate)}（${item.nationalQuestionRate.respondentCount}人）` : '正答率データなし'}</div>
+                                                    </td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.subjectName}</td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>{item.area.displayName}</td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>
@@ -6629,12 +6670,13 @@
                                                         <div style={{ color: '#607d8b' }}>通算 {percent(item.priorCorrectRate)}（{item.priorQuestionCount - item.priorIncorrectCount}/{item.priorQuestionCount}問）</div>
                                                         <div style={{ color: '#607d8b' }}>
                                                             直近 {item.recentExamCount}回 {percent(item.recentCorrectRate)}{item.recentQuestionCount > 0 && `（${item.recentCorrectCount}/${item.recentQuestionCount}問）`}
-                                                            {' ／ '}それ以前 {percent(item.earlierCorrectRate)}{item.earlierQuestionCount > 0 && `（${item.earlierCorrectCount}/${item.earlierQuestionCount}問）`}
+                                                            {' ／ '}それ以前 {item.earlierExamCount ?? '—'}回 {percent(item.earlierCorrectRate)}{item.earlierQuestionCount > 0 && `（${item.earlierCorrectCount}/${item.earlierQuestionCount}問）`}
                                                         </div>
+                                                        {item.recentExamCount >= 2 && item.lastTwoQuestionCount !== undefined && <div style={{ color: '#607d8b' }}>直近2回 {percent(item.lastTwoCorrectRate)}（{item.lastTwoCorrectCount}/{item.lastTwoQuestionCount}問）</div>}
                                                     </td>
                                                     <td style={{ padding: '8px', borderBottom: '1px solid #f3eee7' }}>
                                                         {item.history.length === 0 ? 'データなし' : item.history.map((group, index) => (
-                                                            <div key={`${group.examName}-${index}`}>{group.examName}: {group.questions.map(question => `${question.questionNumber}${question.outcome ? '○' : '×'}`).join('、')}</div>
+                                                            <div key={`${group.examName}-${index}`}>{group.examName}: {group.questions.map(question => `${question.questionNumber}${question.outcome ? '○' : '×'}（${question.respondentCount === undefined ? '正答率データなし' : `正答率 ${percent(question.correctRate)}・${question.respondentCount}人`}）`).join('、')}</div>
                                                         ))}
                                                     </td>
                                                 </tr>

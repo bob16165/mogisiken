@@ -234,6 +234,7 @@ const analysis = buildNationalExamAnalysis({
 });
 
 assert.equal(analysis.participantCount, 2);
+assert.equal(analysis.weaknessRuleVersion, 2);
 assert.equal(analysis.passCount, 1);
 assert.equal(analysis.failCount, 1);
 assert.equal(analysis.examComparisons[0].matchedCount, 2);
@@ -255,6 +256,11 @@ assert.equal(analysis.reverseLookup.filter(item => item.status === '問題数不
 assert.equal(analysis.weaknessByArea[0].insufficientQuestions, 2);
 assert.equal(analysis.weaknessByArea[0].weakAgreement, 0);
 assert.equal(analysis.weaknessByArea[0].weakMismatch, 0);
+assert.equal(analysis.weaknessByArea[0].nationalMissStudents, 2);
+assert.deepEqual(analysis.reverseLookup[0].nationalQuestionRate, { correctRate: 0, respondentCount: 2 });
+assert.deepEqual(analysis.reverseLookup[0].history[0].questions[0], {
+  questionNumber: 'Q10', outcome: true, correctRate: 50, respondentCount: 2
+});
 assert.equal(analysis.examComparisons[0].composition[0].nationalQuestionCount, 2);
 assert.equal(analysis.examComparisons[0].subjectComposition[0].nationalQuestionCount, 2);
 assert.equal(analysis.examComparisons[0].subjectComposition[0].mockQuestionCount, 1);
@@ -333,15 +339,24 @@ const analyzeHistory = history => buildNationalExamAnalysis({
 });
 const classificationCases = [
   { history: [], status: '問題数不足', field: 'insufficientQuestions' },
-  { history: [[true], [true], [true]], status: '問題数不足', field: 'insufficientQuestions' },
-  { history: [[true, true, true, true]], status: '模試では正答・国試で失点', field: 'weakMismatch' },
-  { history: [[false, false, false, false], [true], [false], [false]], status: '改善後に国試で失点', field: 'weakImproved' },
-  { history: [[false, false], [true, false], [true, false], [true, false]], status: '改善後に国試で失点', field: 'weakImproved' },
-  { history: [[true, false, false, false]], status: '弱点一致', field: 'weakAgreement' },
-  { history: [[true, true, false, false]], status: '要確認（判定保留）', field: 'needsReview' },
-  { history: [[true, true, true, true, true, true], [false], [false], [false]], status: '弱点一致', field: 'weakAgreement' },
-  { history: [[false, false], [true], [], [true], [true]], status: '改善後に国試で失点', field: 'weakImproved' },
-  { history: [[false, false], [true], [true]], status: '要確認（判定保留）', field: 'needsReview' }
+  { history: [[false, false, false, false]], status: '問題数不足', field: 'insufficientQuestions' },
+  { history: [[true], [true]], status: '問題数不足', field: 'insufficientQuestions' },
+  { history: [[false], [true]], status: '問題数不足', field: 'insufficientQuestions' },
+  { history: [[false], [false]], status: '弱点一致', field: 'weakAgreement' },
+  { history: [[true], [true], [true]], status: '模試ではおおむね正答・国試で失点', field: 'weakMismatch' },
+  { history: [[true], [true], [false], [true], [true]], status: '模試ではおおむね正答・国試で失点', field: 'weakMismatch' },
+  { history: [[false], [false], [true], [true], [true]], status: '模試ではおおむね正答・国試で失点', field: 'weakMismatch' },
+  { history: [[false], [false], [false], [false], [false], [true], [true]], status: '改善後に国試で失点', field: 'weakImproved' },
+  { history: [[true], [true], [false, false], [false], [true], [true, true]], status: '改善後に国試で失点', field: 'weakImproved' },
+  { history: [[true], [true], [false, false], [false], [true, true, true, true], [true, true, true, true, false, false]], status: '模試ではおおむね正答・国試で失点', field: 'weakMismatch' },
+  { history: [[false, false, false, false], [false], [false], [true]], status: '弱点一致', field: 'weakAgreement' },
+  { history: [[false, false], [true], [true]], status: '要確認（判定保留）', field: 'needsReview' },
+  { history: [[true, true, false, false]], status: '問題数不足', field: 'insufficientQuestions' },
+  { history: [[true, true, true, true, true, true], [false], [false], [true]], status: '弱点一致', field: 'weakAgreement' },
+  { history: [[true, true, true, true, true, true], [true, true, true, true], [false], [false]], status: '弱点一致', field: 'weakAgreement' },
+  { history: [[false], [false], [], [false], [false], [true], [true]], status: '改善後に国試で失点', field: 'weakImproved' },
+  { history: [[false], [true], [false], [true], [false, true]], status: '要確認（判定保留）', field: 'needsReview' },
+  { history: [[false, true], [true, true], [true, false]], status: '模試ではおおむね正答・国試で失点', field: 'weakMismatch' }
 ];
 for (const { history, status, field } of classificationCases) {
   const result = analyzeHistory(history);
@@ -353,19 +368,42 @@ for (const { history, status, field } of classificationCases) {
     summary.nationalMisses
   );
 }
-const improvedHistory = analyzeHistory([[false, false, false, false], [true], [false], [false]]).reverseLookup[0];
-assert.equal(improvedHistory.priorCorrectRate, 14.3);
-assert.equal(improvedHistory.recentCorrectRate, 33.3);
+const improvedHistory = analyzeHistory([[false], [false], [false], [false], [true], [true]]).reverseLookup[0];
+assert.equal(improvedHistory.priorCorrectRate, 33.3);
+assert.equal(improvedHistory.recentCorrectRate, 66.7);
 assert.equal(improvedHistory.earlierCorrectRate, 0);
 assert.equal(improvedHistory.recentExamCount, 3);
+assert.equal(improvedHistory.earlierExamCount, 3);
+assert.equal(improvedHistory.lastTwoCorrectRate, 100);
 assert.deepEqual(
   [improvedHistory.recentCorrectCount, improvedHistory.recentQuestionCount, improvedHistory.earlierCorrectCount, improvedHistory.earlierQuestionCount],
-  [1, 3, 0, 4]
+  [2, 3, 0, 3]
 );
 const noHistory = analyzeHistory([]).reverseLookup[0];
 assert.equal(noHistory.priorCorrectRate, null);
 assert.equal(noHistory.recentCorrectRate, null);
 assert.equal(noHistory.earlierCorrectRate, null);
+
+const rateAnalysis = buildNationalExamAnalysis({
+  nationalExam: { ...nationalExam, questionLayout: [{ section: '前半', start: 1, end: 1, subject: '必修' }] },
+  nationalResults: ['a', 'b', 'c'].map(id => makeResult(id, 40, 120, {
+    必修: [{ questionNumber: 'Q1', source: '1', isCorrect: false }]
+  })),
+  mockExams: [{
+    exam: mockExam,
+    results: [
+      makeResult('a', 40, 120, { 必修: [{ questionNumber: 'Q10', source: '1', isCorrect: true }] }),
+      makeResult('b', 40, 120, { 必修: [{ questionNumber: 'Q10', source: '1', isCorrect: null }] }),
+      makeResult('c', 40, 120),
+      makeResult('nonparticipant', 40, 120, { 必修: [{ questionNumber: 'Q10', source: '1', isCorrect: false }] })
+    ]
+  }],
+  sourceMapping, getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+assert.deepEqual(rateAnalysis.reverseLookup[0].history[0].questions[0], {
+  questionNumber: 'Q10', outcome: true, correctRate: 50, respondentCount: 2
+});
+assert.equal(rateAnalysis.weaknessByArea[0].nationalMissStudents, 3);
 
 const areaMapping = {
   必修: { MIDDLE_SET_1: '骨折', MIDDLE_SET_2: '脱臼' },
@@ -600,9 +638,42 @@ const requiredOrder = [
 assert.deepEqual(orderedAnalysis.compositionMatrix.subjects[0].rows.map(area => [area.middleName, area.setNumbers]), requiredOrder);
 assert.deepEqual(orderedAnalysis.weaknessByArea.filter(area => area.subjectName === '必修').map(area => [area.middleName, area.setNumbers]), requiredOrder);
 assert.equal(orderedAnalysis.weaknessByArea.find(area => area.middleName === '中二').nationalMisses, 2);
+assert.equal(orderedAnalysis.weaknessByArea.find(area => area.middleName === '中二').nationalMissStudents, 1);
 assert.deepEqual(orderedAnalysis.weaknessByArea.map(area => area.subjectName), [
   ...Array(7).fill('必修'), '解剖学', '学校独自'
 ]);
+
+const middleRatesHelperStart = appHtml.indexOf('        function sortAreaRates(');
+const middleRatesHelperEnd = appHtml.indexOf('        function NationalExamAnalysisView(', middleRatesHelperStart);
+assert.ok(middleRatesHelperStart >= 0 && middleRatesHelperEnd > middleRatesHelperStart);
+const { selectMiddleRateRows } = new Function(
+  `${appHtml.slice(middleRatesHelperStart, middleRatesHelperEnd)}\nreturn { selectMiddleRateRows };`
+)();
+const compositionSubjects = orderedAnalysis.compositionMatrix.subjects;
+const middleRows = compositionSubjects.flatMap(subject => subject.rows.map((row, index) => ({
+  ...row, subjectName: subject.subjectName,
+  passed: { correctRate: index * 10 }, failed: { correctRate: 0 }
+}))).reverse();
+assert.deepEqual(
+  selectMiddleRateRows(middleRows, compositionSubjects, '必修', 'all', 'set').map(row => row.middleName),
+  requiredOrder.map(([name]) => name)
+);
+assert.deepEqual(
+  selectMiddleRateRows(middleRows, compositionSubjects, '必修', '第2章', 'set').map(row => row.middleName),
+  ['中一', '中二', '中十']
+);
+assert.deepEqual(
+  selectMiddleRateRows(middleRows, compositionSubjects, '必修', '第2章', 'desc').map(row => row.middleName),
+  ['中十', '中二', '中一']
+);
+assert.deepEqual(
+  selectMiddleRateRows(middleRows, compositionSubjects, '必修', '第2章', 'asc').map(row => row.middleName),
+  ['中一', '中二', '中十']
+);
+assert.deepEqual(
+  selectMiddleRateRows(middleRows, compositionSubjects, '解剖学', '第2章', 'set'), []
+);
+assert.ok(appHtml.includes("setMiddleRateMajor('all')"));
 
 const hiddenExam = {
   examName: '卒業判定試験',

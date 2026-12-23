@@ -370,7 +370,22 @@ const NationalExamAnalysis = (() => {
         };
     }
 
-    function getQuestionHistory(studentId, areaKey, mockContexts, isQuestionCorrect) {
+    function buildQuestionRates(context, participants, isQuestionCorrect) {
+        const results = participants
+            .map(({ result }) => context.resultByStudentId.get(String(result.studentId)))
+            .filter(Boolean);
+        return new Map(context.questionList.filter(item => !item.excluded && item.hasRecordedData).map(item => {
+            const outcomes = results.map(result => context.getOutcome(result, item, isQuestionCorrect))
+                .filter(outcome => outcome !== null);
+            const correct = outcomes.filter(Boolean).length;
+            return [getQuestionKey(item.subjectName, item.questionNumber), {
+                correctRate: outcomes.length ? Math.round(correct / outcomes.length * 1000) / 10 : null,
+                respondentCount: outcomes.length
+            }];
+        }));
+    }
+
+    function getQuestionHistory(studentId, areaKey, mockContexts, questionRates, isQuestionCorrect) {
         const history = [];
         mockContexts.forEach(context => {
             const result = context.resultByStudentId.get(String(studentId));
@@ -379,7 +394,8 @@ const NationalExamAnalysis = (() => {
                 .filter(item => !item.excluded && item.hasRecordedData && item.area?.key === areaKey)
                 .map(item => ({
                     questionNumber: item.questionNumber,
-                    outcome: context.getOutcome(result, item, isQuestionCorrect)
+                    outcome: context.getOutcome(result, item, isQuestionCorrect),
+                    ...questionRates.get(context).get(getQuestionKey(item.subjectName, item.questionNumber))
                 }))
                 .filter(item => item.outcome !== null);
             if (matchedQuestions.length > 0) {
@@ -398,26 +414,39 @@ const NationalExamAnalysis = (() => {
         const total = history.reduce((sum, group) => sum + group.questions.length, 0);
         const correct = history.reduce((sum, group) => sum + group.correctCount, 0);
         const recent = history.slice(-3);
+        const lastTwo = history.slice(-2);
         const earlier = history.slice(0, -3);
         const recentTotal = recent.reduce((sum, group) => sum + group.questions.length, 0);
         const recentCorrect = recent.reduce((sum, group) => sum + group.correctCount, 0);
         const earlierTotal = earlier.reduce((sum, group) => sum + group.questions.length, 0);
         const earlierCorrect = earlier.reduce((sum, group) => sum + group.correctCount, 0);
+        const lastTwoTotal = lastTwo.reduce((sum, group) => sum + group.questions.length, 0);
+        const lastTwoCorrect = lastTwo.reduce((sum, group) => sum + group.correctCount, 0);
         const rate = (count, questionCount) => questionCount > 0
             ? Math.round(count / questionCount * 1000) / 10
             : null;
-        const improved = recent.length === 3 && earlierTotal > 0
-            && recentCorrect * earlierTotal > earlierCorrect * recentTotal;
-        const continuousErrors = recent.length === 3 && recent.every(group => group.incorrectCount > 0);
+        const hasLastTwo = lastTwo.length === 2;
+        const hasRecent = recent.length === 3;
+        const lastTwoStrong = hasLastTwo && lastTwoCorrect * 4 >= lastTwoTotal * 3;
+        const recentStrong = hasRecent && recentCorrect * 3 >= recentTotal * 2;
+        const improved = hasRecent && earlier.length >= 3 && earlierCorrect * 2 <= earlierTotal
+            && recentStrong && lastTwoStrong
+            && 4 * (recentCorrect * earlierTotal - earlierCorrect * recentTotal) >= recentTotal * earlierTotal;
+        const weak = correct * 2 < total
+            || (hasRecent && recentCorrect * 2 < recentTotal)
+            || (hasLastTwo && lastTwoCorrect * 2 < lastTwoTotal);
+        const mockCorrect = correct * 5 >= total * 3 && recentStrong && lastTwoStrong;
         let status;
-        if (total <= 3) {
+        if (!hasLastTwo) {
             status = '問題数不足';
-        } else if (correct === total) {
-            status = '模試では正答・国試で失点';
         } else if (improved) {
             status = '改善後に国試で失点';
-        } else if (correct * 2 < total || continuousErrors) {
+        } else if (weak) {
             status = '弱点一致';
+        } else if (!hasRecent) {
+            status = '問題数不足';
+        } else if (mockCorrect) {
+            status = '模試ではおおむね正答・国試で失点';
         } else {
             status = '要確認（判定保留）';
         }
@@ -430,6 +459,10 @@ const NationalExamAnalysis = (() => {
             recentCorrectRate: rate(recentCorrect, recentTotal),
             recentCorrectCount: recentCorrect,
             recentQuestionCount: recentTotal,
+            lastTwoCorrectRate: rate(lastTwoCorrect, lastTwoTotal),
+            lastTwoCorrectCount: lastTwoCorrect,
+            lastTwoQuestionCount: lastTwoTotal,
+            earlierExamCount: earlier.length,
             earlierCorrectRate: rate(earlierCorrect, earlierTotal),
             earlierCorrectCount: earlierCorrect,
             earlierQuestionCount: earlierTotal
@@ -592,6 +625,10 @@ const NationalExamAnalysis = (() => {
             passStatus: getPassStatus(result)
         }));
         const participants = passResults.filter(item => item.passStatus);
+        const nationalQuestionRates = buildQuestionRates(nationalContext, participants, isQuestionCorrect);
+        const mockQuestionRates = new Map(mockContexts.map(context => [
+            context, buildQuestionRates(context, participants, isQuestionCorrect)
+        ]));
         const passCount = participants.filter(item => item.passStatus.passed).length;
         const missCount = participants.length - passCount;
         const reverseLookup = [];
@@ -602,12 +639,13 @@ const NationalExamAnalysis = (() => {
                 !item.excluded && item.area && nationalContext.getOutcome(result, item, isQuestionCorrect) === false
             );
             missedQuestions.forEach(item => {
-                const history = getQuestionHistory(result.studentId, item.area.key, mockContexts, isQuestionCorrect);
+                const history = getQuestionHistory(result.studentId, item.area.key, mockContexts, mockQuestionRates, isQuestionCorrect);
                 const classification = classifyQuestionHistory(history);
                 reverseLookup.push({
                     studentId: result.studentId,
                     studentName: result.studentName,
                     nationalQuestionNumber: item.questionNumber,
+                    nationalQuestionRate: nationalQuestionRates.get(getQuestionKey(item.subjectName, item.questionNumber)),
                     subjectName: item.subjectName,
                     area: item.area,
                     history,
@@ -623,6 +661,7 @@ const NationalExamAnalysis = (() => {
                         middleName: item.area.middleName,
                         displayName: item.area.displayName,
                         nationalMisses: 0,
+                        studentIds: new Set(),
                         weakAgreement: 0,
                         weakMismatch: 0,
                         weakImproved: 0,
@@ -634,10 +673,11 @@ const NationalExamAnalysis = (() => {
                 }
                 const summary = weaknessByArea.get(item.area.key);
                 summary.nationalMisses++;
+                summary.studentIds.add(String(result.studentId));
                 summary.priorQuestions += classification.priorQuestionCount;
                 summary.priorIncorrect += classification.priorIncorrectCount;
                 if (classification.status === '弱点一致') summary.weakAgreement++;
-                else if (classification.status === '模試では正答・国試で失点') summary.weakMismatch++;
+                else if (classification.status === '模試ではおおむね正答・国試で失点') summary.weakMismatch++;
                 else if (classification.status === '改善後に国試で失点') summary.weakImproved++;
                 else if (classification.status === '問題数不足') summary.insufficientQuestions++;
                 else summary.needsReview++;
@@ -844,6 +884,7 @@ const NationalExamAnalysis = (() => {
         });
 
         return {
+            weaknessRuleVersion: 2,
             isValidOfficialLayout: (nationalResults || []).length === participants.length,
             participantCount: participants.length,
             passCount,
@@ -858,8 +899,9 @@ const NationalExamAnalysis = (() => {
             passFailPerformance,
             compositionMatrix: buildCompositionMatrix([nationalContext, ...mockContexts], areaOrder),
             studentSummaries,
-            weaknessByArea: [...weaknessByArea.values()].map(area => ({
+            weaknessByArea: [...weaknessByArea.values()].map(({ studentIds, ...area }) => ({
                 ...area,
+                nationalMissStudents: studentIds.size,
                 setNumbers: areaOrder.setNumbers(area)
             })).sort(areaOrder.compare),
             reverseLookup
