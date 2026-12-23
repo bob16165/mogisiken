@@ -6084,7 +6084,7 @@
             const individualSubjectNames = [...new Set([
                 ...Object.keys(selectedStudent?.nationalResult.subjects || {}),
                 ...(selectedStudent?.mockResults || []).flatMap(item => Object.keys(item.result?.subjects || {}))
-            ])].sort((a, b) => a.localeCompare(b, 'ja'));
+            ])].sort((a, b) => compareSubjectNames(a, b, nationalExamSubjectOrder));
             const percent = value => value === null || value === undefined ? '—' : `${value}%`;
             const correlation = value => value === null || value === undefined ? '—' : value.toFixed(3);
             const rateChange = value => value === null ? '—' : `${value > 0 ? '+' : ''}${value}ポイント`;

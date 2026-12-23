@@ -648,6 +648,23 @@ assert.deepEqual(
   ['学校独自', '柔整理論', 'リハビリ医学', '必修', '解剖学'].sort((a, b) => compareSubjectNames(a, b, subjectOrder)),
   ['必修', '解剖学', 'リハビリ医学', '柔整理論', '学校独自']
 );
+const individualSubjectsStart = appHtml.indexOf('            const individualSubjectNames = ');
+const individualSubjectsEnd = appHtml.indexOf('            const percent = ', individualSubjectsStart);
+assert.ok(individualSubjectsStart >= 0 && individualSubjectsEnd > individualSubjectsStart);
+const getIndividualSubjectNames = new Function(
+  'selectedStudent', 'compareSubjectNames', 'nationalExamSubjectOrder',
+  `${appHtml.slice(individualSubjectsStart, individualSubjectsEnd)}\nreturn individualSubjectNames;`
+);
+const individualStudent = {
+  nationalResult: { subjects: Object.fromEntries([...subjectOrder.slice(1)].reverse().map(subject => [subject, {}])) },
+  mockResults: [{ result: { subjects: { 解剖学: {}, 学校独自: {} } } }]
+};
+assert.deepEqual(
+  getIndividualSubjectNames(individualStudent, compareSubjectNames, subjectOrder),
+  [...subjectOrder.slice(1), '学校独自']
+);
+assert.deepEqual(getIndividualSubjectNames(null, compareSubjectNames, subjectOrder), []);
+assert.ok(appHtml.includes("['試験', '総合得点率', '必修', '一般', ...individualSubjectNames"));
 const orderedMapping = {
   必修: {
     'MIDDLE_SET_1-1': '導入', 'MIDDLE_MAJOR_SET_1-1': '第1章',
