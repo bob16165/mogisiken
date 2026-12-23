@@ -140,6 +140,31 @@ const SUBJECT_ALIASES: Record<string, string> = {
   '柔整理論': '柔道整復学',
 };
 
+const SUBJECT_ORDER = [
+  '必修',
+  '解剖学',
+  '生理学',
+  '運動学',
+  '病理学',
+  '衛生学',
+  'リハ医学',
+  '一般臨床',
+  '外科学',
+  '整形外科',
+  '柔道整復学',
+];
+
+export function compareExamTrendSubjects(left: string, right: string): number {
+  const leftIndex = SUBJECT_ORDER.indexOf(SUBJECT_ALIASES[left] ?? left);
+  const rightIndex = SUBJECT_ORDER.indexOf(SUBJECT_ALIASES[right] ?? right);
+  if (leftIndex !== rightIndex) {
+    if (leftIndex < 0) return 1;
+    if (rightIndex < 0) return -1;
+    return leftIndex - rightIndex;
+  }
+  return left.localeCompare(right, 'ja');
+}
+
 export function isExamTrendLedger(value: unknown): value is ExamTrendLedger {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.entries(value).every(([subject, report]) => {

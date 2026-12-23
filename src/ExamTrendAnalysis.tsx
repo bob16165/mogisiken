@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
+  compareExamTrendSubjects,
   isExamTrendLedger,
   isExamTrendMajorLedger,
   isHighFrequencyWord,
@@ -669,9 +670,11 @@ export default function ExamTrendAnalysis() {
               }}
             >
               <option value="">帳簿から科目を選択</option>
-              {Object.values(ledger).map((report) => (
+              {Object.values(ledger)
+                .sort((left, right) => compareExamTrendSubjects(left.summary.subject, right.summary.subject))
+                .map((report) => (
                 <option key={report.summary.subject} value={report.summary.subject}>{report.summary.subject}</option>
-              ))}
+                ))}
             </select>
           </label>
         )}

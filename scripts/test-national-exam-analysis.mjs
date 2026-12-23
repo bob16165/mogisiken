@@ -8,6 +8,7 @@ import {
   isNationalExam
 } from '../supabase/functions/_shared/national-exam-analysis.js';
 import { buildAnalysisResults } from '../supabase/functions/_shared/national-exam-analysis-data.js';
+import { compareExamTrendSubjects } from '../src/examTrendWorkbook.ts';
 
 const appHtml = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
 assert.ok(!appHtml.includes('national-exam-analysis.js'), 'The browser must not load the analysis implementation.');
@@ -644,6 +645,15 @@ for (const sort of [sortWeaknessAreas, browserSortWeaknessAreas]) {
 }
 
 const subjectOrder = ['必修', '解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハビリ医学', '一般臨床', '外科学', '整形外科', '柔整理論'];
+assert.deepEqual(
+  ['柔道整復学', '外科学', 'リハ医学', '衛生学', '病理学', '運動学', '生理学', '解剖学', '必修', '一般臨床', '整形外科']
+    .sort(compareExamTrendSubjects),
+  ['必修', '解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハ医学', '一般臨床', '外科学', '整形外科', '柔道整復学']
+);
+assert.deepEqual(
+  ['学校独自', '柔整理論', 'リハビリ医学', '必修'].sort(compareExamTrendSubjects),
+  ['必修', 'リハビリ医学', '柔整理論', '学校独自']
+);
 assert.deepEqual(
   ['学校独自', '柔整理論', 'リハビリ医学', '必修', '解剖学'].sort((a, b) => compareSubjectNames(a, b, subjectOrder)),
   ['必修', '解剖学', 'リハビリ医学', '柔整理論', '学校独自']
