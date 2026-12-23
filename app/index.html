@@ -5795,7 +5795,7 @@
             const subjectNamesForChart = Object.keys((analysis?.questions || []).reduce((result, question) => {
                 result[question.subjectName] = true;
                 return result;
-            }, {}));
+            }, {})).sort((a, b) => compareSubjectNames(a, b, nationalExamSubjectOrder));
             const selectedSubjectAreas = questions.reduce((result, question) => {
                 const majorName = question.majorName || question.displaySource || '領域未設定';
                 if (!Object.prototype.hasOwnProperty.call(result, majorName)) {
