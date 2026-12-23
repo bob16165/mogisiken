@@ -257,6 +257,8 @@ assert.equal(analysis.weaknessByArea[0].insufficientQuestions, 2);
 assert.equal(analysis.weaknessByArea[0].weakAgreement, 0);
 assert.equal(analysis.weaknessByArea[0].weakMismatch, 0);
 assert.equal(analysis.weaknessByArea[0].nationalMissStudents, 2);
+assert.equal(analysis.weaknessByArea[0].mockMeanCorrectRate, 50);
+assert.equal(analysis.weaknessByArea[0].mockRateStudentCount, 2);
 assert.deepEqual(analysis.reverseLookup[0].nationalQuestionRate, { correctRate: 0, respondentCount: 2 });
 assert.deepEqual(analysis.reverseLookup[0].history[0].questions[0], {
   questionNumber: 'Q10', outcome: true, correctRate: 50, respondentCount: 2
@@ -383,6 +385,42 @@ const noHistory = analyzeHistory([]).reverseLookup[0];
 assert.equal(noHistory.priorCorrectRate, null);
 assert.equal(noHistory.recentCorrectRate, null);
 assert.equal(noHistory.earlierCorrectRate, null);
+assert.equal(analyzeHistory([]).weaknessByArea[0].mockMeanCorrectRate, null);
+assert.equal(analyzeHistory([]).weaknessByArea[0].mockRateStudentCount, 0);
+
+const meanAnalysis = buildNationalExamAnalysis({
+  nationalExam,
+  nationalResults: [
+    makeResult('a', 40, 120, { 必修: [
+      { questionNumber: 'Q1', source: '1', isCorrect: false },
+      { questionNumber: 'Q2', source: '1', isCorrect: false }
+    ] }),
+    ...['b', 'c'].map(id => makeResult(id, 40, 120, { 必修: [
+      { questionNumber: 'Q1', source: '1', isCorrect: false },
+      { questionNumber: 'Q2', source: '1', isCorrect: true }
+    ] })),
+    makeResult('d', 40, 120, { 必修: [
+      { questionNumber: 'Q1', source: '1', isCorrect: true },
+      { questionNumber: 'Q2', source: '1', isCorrect: true }
+    ] })
+  ],
+  mockExams: [{
+    exam: { ...mockExam, questionLayout: [{ section: '前半', start: 10, end: 14, subject: '必修' }] },
+    results: [makeResult('a', 40, 120, { 必修: [true, true, true, false, false].map((correct, i) => ({
+      questionNumber: `Q${10 + i}`, source: '1', isCorrect: correct
+    })) })]
+  }, {
+    exam: { ...mockExam, questionLayout: [{ section: '前半', start: 20, end: 20, subject: '必修' }] },
+    results: ['b', 'd'].map(id => makeResult(id, 40, 120, { 必修: [
+      { questionNumber: 'Q20', source: '1', isCorrect: true }
+    ] }))
+  }],
+  sourceMapping, getSourceMappingValue, resolveAnalysisArea, isQuestionCorrect
+});
+assert.equal(meanAnalysis.weaknessByArea[0].nationalMisses, 4);
+assert.equal(meanAnalysis.weaknessByArea[0].nationalMissStudents, 3);
+assert.equal(meanAnalysis.weaknessByArea[0].mockRateStudentCount, 2);
+assert.equal(meanAnalysis.weaknessByArea[0].mockMeanCorrectRate, 80);
 
 const rateAnalysis = buildNationalExamAnalysis({
   nationalExam: { ...nationalExam, questionLayout: [{ section: '前半', start: 1, end: 1, subject: '必修' }] },
@@ -588,6 +626,22 @@ for (const key of ['nationalMisses', 'weakAgreement', 'weakImproved', 'weakMisma
 assert.deepEqual(sortWeaknessAreas(weaknessSortData, 'nationalMisses', 'asc').map(area => area.id), ['a', 'c', 'b']);
 assert.deepEqual(sortWeaknessAreas(weaknessSortData, null, 'desc').map(area => area.id), ['a', 'b', 'c']);
 assert.deepEqual(weaknessSortData.map(area => area.id), ['a', 'b', 'c']);
+const browserSortStart = appHtml.indexOf('        function sortWeaknessAreas(');
+const browserSortEnd = appHtml.indexOf('        function isSupabaseTableMissingError(', browserSortStart);
+assert.ok(browserSortStart >= 0 && browserSortEnd > browserSortStart);
+const browserSortWeaknessAreas = new Function(
+  `${appHtml.slice(browserSortStart, browserSortEnd)}\nreturn sortWeaknessAreas;`
+)();
+const meanSortData = [
+  { id: 'missing', mockMeanCorrectRate: null },
+  { id: 'high', mockMeanCorrectRate: 80 },
+  { id: 'zero', mockMeanCorrectRate: 0 },
+  { id: 'old-response' }
+];
+for (const sort of [sortWeaknessAreas, browserSortWeaknessAreas]) {
+  assert.deepEqual(sort(meanSortData, 'mockMeanCorrectRate', 'asc').map(area => area.id), ['zero', 'high', 'missing', 'old-response']);
+  assert.deepEqual(sort(meanSortData, 'mockMeanCorrectRate', 'desc').map(area => area.id), ['high', 'zero', 'missing', 'old-response']);
+}
 
 const subjectOrder = ['必修', '解剖学', '生理学', '運動学', '病理学', '衛生学', 'リハビリ医学', '一般臨床', '外科学', '整形外科', '柔整理論'];
 assert.deepEqual(

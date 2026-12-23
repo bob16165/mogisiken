@@ -269,7 +269,11 @@ const NationalExamAnalysis = (() => {
     function sortWeaknessAreas(areas, key, direction) {
         if (!key) return [...areas];
         const sign = direction === 'asc' ? 1 : -1;
-        return [...areas].sort((a, b) => sign * (a[key] - b[key]));
+        return [...areas].sort((a, b) => {
+            if (!Number.isFinite(a[key])) return Number.isFinite(b[key]) ? 1 : 0;
+            if (!Number.isFinite(b[key])) return -1;
+            return sign * (a[key] - b[key]);
+        });
     }
 
     function compareSetNumbers(a, b) {
@@ -662,6 +666,7 @@ const NationalExamAnalysis = (() => {
                         displayName: item.area.displayName,
                         nationalMisses: 0,
                         studentIds: new Set(),
+                        mockRates: [],
                         weakAgreement: 0,
                         weakMismatch: 0,
                         weakImproved: 0,
@@ -673,6 +678,12 @@ const NationalExamAnalysis = (() => {
                 }
                 const summary = weaknessByArea.get(item.area.key);
                 summary.nationalMisses++;
+                if (!summary.studentIds.has(String(result.studentId)) && classification.priorQuestionCount > 0) {
+                    summary.mockRates.push(
+                        (classification.priorQuestionCount - classification.priorIncorrectCount)
+                        / classification.priorQuestionCount * 100
+                    );
+                }
                 summary.studentIds.add(String(result.studentId));
                 summary.priorQuestions += classification.priorQuestionCount;
                 summary.priorIncorrect += classification.priorIncorrectCount;
@@ -899,9 +910,11 @@ const NationalExamAnalysis = (() => {
             passFailPerformance,
             compositionMatrix: buildCompositionMatrix([nationalContext, ...mockContexts], areaOrder),
             studentSummaries,
-            weaknessByArea: [...weaknessByArea.values()].map(({ studentIds, ...area }) => ({
+            weaknessByArea: [...weaknessByArea.values()].map(({ studentIds, mockRates, ...area }) => ({
                 ...area,
                 nationalMissStudents: studentIds.size,
+                mockMeanCorrectRate: getMean(mockRates),
+                mockRateStudentCount: mockRates.length,
                 setNumbers: areaOrder.setNumbers(area)
             })).sort(areaOrder.compare),
             reverseLookup

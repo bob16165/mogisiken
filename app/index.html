@@ -234,7 +234,11 @@
         function sortWeaknessAreas(areas, key, direction) {
             if (!key) return [...areas];
             const sign = direction === 'asc' ? 1 : -1;
-            return [...areas].sort((a, b) => sign * (a[key] - b[key]));
+            return [...areas].sort((a, b) => {
+                if (!Number.isFinite(a[key])) return Number.isFinite(b[key]) ? 1 : 0;
+                if (!Number.isFinite(b[key])) return -1;
+                return sign * (a[key] - b[key]);
+            });
         }
 
         function isSupabaseTableMissingError(error) {
@@ -6503,7 +6507,7 @@
                         <details style={{ background: 'white', border: '1px solid #e0e6ea', borderRadius: '10px', padding: '18px 20px' }}>
                             <summary style={{ cursor: 'pointer', marginBottom: '10px', color: '#263238', fontWeight: '700', fontSize: '17px' }}>大項目・中項目の弱点一致／不一致</summary>
                             {analysis.weaknessRuleVersion === 2 ? (
-                                <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>国試の失点ごとに同じ学生・領域の模試成績を分類します。改善判定は直近３回とそれ以前３回以上を比較し、以前50%以下、直近３回が３分の２以上かつ25ポイント以上上昇、直近２回が75%以上の場合に優先します。それ以外で通算・直近３回・直近２回のいずれかが50%未満なら弱点一致です。模試ではおおむね正答は通算60%以上、直近３回が３分の２以上、直近２回が75%以上の場合です。比較可能な模試が２回未満、または２回で弱点に該当しない場合は問題数不足、残りは要確認です。直近は模試の登録順で、該当領域の問題を照合できない回は除きます。件数は国試の失点ごと、人数は領域ごとの実人数です。数値の見出しを押すと並び順を切り替えます。</p>
+                                <p style={{ margin: '0 0 12px', color: '#607d8b', fontSize: '12px', lineHeight: 1.7 }}>国試の失点ごとに同じ学生・領域の模試成績を分類します。改善判定は直近３回とそれ以前３回以上を比較し、以前50%以下、直近３回が３分の２以上かつ25ポイント以上上昇、直近２回が75%以上の場合に優先します。それ以外で通算・直近３回・直近２回のいずれかが50%未満なら弱点一致です。模試ではおおむね正答は通算60%以上、直近３回が３分の２以上、直近２回が75%以上の場合です。比較可能な模試が２回未満、または２回で弱点に該当しない場合は問題数不足、残りは要確認です。直近は模試の登録順で、該当領域の問題を照合できない回は除きます。件数は国試の失点ごと、人数は領域ごとの実人数です。模試平均正答率は国試失点者のうち模試で照合できる学生を１人ずつ平均します。数値の見出しを押すと並び順を切り替えます。</p>
                             ) : (
                                 <p role="alert" style={{ margin: '0 0 12px', color: '#b71c1c', fontSize: '12px' }}>分析関数が旧版のため、旧判定条件で表示しています。新しい判定と失点人数を表示するには分析関数の更新が必要です。</p>
                             )}
@@ -6531,7 +6535,7 @@
                                                 { key: 'weakMismatch', label: analysis.weaknessRuleVersion === 2 ? '模試ではおおむね正答' : '模試では正答' },
                                                 { key: 'insufficientQuestions', label: '問題数不足' },
                                                 { key: 'needsReview', label: '要確認' },
-                                                { key: 'priorIncorrect', label: '過去模試の誤答' }
+                                                { key: 'mockMeanCorrectRate', label: '模試平均正答率（国試失点者）' }
                                             ].map(({ key, label }) => (
                                                 <th key={key} scope="col" aria-sort={weaknessSort.key === key ? weaknessSort.direction === 'asc' ? 'ascending' : 'descending' : 'none'} style={{ padding: '9px', textAlign: 'left', borderBottom: '1px solid #e1d5e7' }}>
                                                     <button type="button" onClick={() => toggleWeaknessSort(key)} style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer' }}>
@@ -6551,7 +6555,11 @@
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.weakMismatch}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.insufficientQuestions}</td>
                                                 <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.needsReview}</td>
-                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>{area.priorIncorrect}/{area.priorQuestions}</td>
+                                                <td style={{ padding: '9px', borderBottom: '1px solid #f0ebf2' }}>
+                                                    {area.mockRateStudentCount === undefined
+                                                        ? '集計データなし（分析関数の更新が必要です）'
+                                                        : `${percent(area.mockMeanCorrectRate)}（${area.mockRateStudentCount}人）`}
+                                                </td>
                                             </tr>
                                         ))}</tbody>
                                     </table>
